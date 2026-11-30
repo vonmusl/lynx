@@ -133,6 +133,18 @@ fn alert(error: &ConnectionError) -> (Option<u8>, bool) {
     }
 }
 
+/// The error of a connection of `at` lost while opening: the peer's refusal when its close code says
+/// one, a failed handshake when an alert says so, and otherwise the cause.
+fn lost(at: &At, error: ConnectionError, alerted: Option<bool>) -> Error {
+    match (&error, alerted) {
+        (ConnectionError::ApplicationClosed(close), _) => {
+            Error::RefusedBy { at: *at, refusal: Refusal::of_code(close.error_code.into_inner()), reason: error.to_string() }
+        }
+        (_, Some(by_peer)) => Error::Handshake { at: *at, refusal: None, by_peer, reason: error.to_string() },
+        _ => Error::RefusedBy { at: *at, refusal: None, reason: error.to_string() },
+    }
+}
+
 /// The error of the handshake of `at` the transport ended with `error`: the dialed key not proven, no
 /// version in common, or the cause.
 pub(super) fn handshake_failed(at: &At, error: ConnectingError, ours: &[u16]) -> Error {
@@ -146,17 +158,6 @@ pub(super) fn handshake_failed(at: &At, error: ConnectingError, ours: &[u16]) ->
     }
 }
 
-/// The error of a connection of `at` lost while opening: the peer's refusal when its close code says
-/// one, a failed handshake when an alert says so, and otherwise the cause.
-fn lost(at: &At, error: ConnectionError, alerted: Option<bool>) -> Error {
-    match (&error, alerted) {
-        (ConnectionError::ApplicationClosed(close), _) => {
-            Error::RefusedBy { at: *at, refusal: Refusal::of_code(close.error_code.into_inner()), reason: error.to_string() }
-        }
-        (_, Some(by_peer)) => Error::Handshake { at: *at, refusal: None, by_peer, reason: error.to_string() },
-        _ => Error::RefusedBy { at: *at, refusal: None, reason: error.to_string() },
-    }
-}
 
 /// The error of a read of the admission stream at `at` that came short: the stream ended, or the
 /// connection was lost — the peer's refusal when its close code says one.

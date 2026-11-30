@@ -74,7 +74,8 @@ fn plain(remote: SocketAddr) -> SocketAddr {
     SocketAddr::new(remote.ip().to_canonical(), remote.port())
 }
 
-/// The connection `at`, its handshake ended as `connecting`, admitted, within the opening time.
+/// The connection `quic` of `at`, whose handshake has ended, admitted; the caller bounds it by the
+/// opening time.
 async fn open(shared: &Arc<Shared>, at: At, quic: iroh::endpoint::Connection) -> Result<(super::admit::Opened, At), Error> {
     let mut at = at;
     let opened = admit::open(&mut at, &shared.admission, quic).await?;
