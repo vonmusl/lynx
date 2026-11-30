@@ -46,17 +46,19 @@ design questionnaire are cited as Q1 to Q9 of this rework.
   `curve25519-dalek` 5 and `ed25519-dalek` 3, the versions iroh uses.
 - **Rationale**: one identity per node (FR-003); one version of each curve crate in the lock.
 
-## R5 — Admission in iroh's after-handshake hook
+## R5 — Admission right after the handshake, in lynx's own dial and accept
 
-- **Decision**: the hook runs on both ends. The dialing end opens the first bidirectional stream; each
-  end writes one admission message — its chain — and finishes its half; each reads the other's, bounded
-  by the message cap and the opening deadline, validates it, checks that the leaf's key is the key the
-  handshake proved (`remote_id`), and judges it against the lists and the application's check. A refusal
-  returns `Reject` with the refusal's code, and iroh closes the connection before `connect` or `accept`
-  returns it. The admitted peer is stored for the connection by its handle and taken when the
-  connection reaches lynx's code.
-- **Rationale**: FR-004; constitution Principle VI, "Admission comes before the application".
-- **Alternatives**: certificates in the handshake (iroh speaks raw public keys only).
+- **Decision**: once the handshake has ended, lynx's dial and accept run admission before returning:
+  the dialing end opens the first bidirectional stream; each end writes one admission message — its
+  chain — and finishes its half; each reads the other's, bounded and within the opening deadline,
+  validates it, checks that the leaf's key is the key the handshake proved (`remote_id`), and judges it
+  against the lists and the application's check. A refusal closes the connection with the refusal's
+  code; the application never holds a connection that was not admitted.
+- **Rationale**: FR-004; constitution Principle VI, "Admission comes before the application". lynx owns
+  every accept and every dial, so nothing else can reach the connection first.
+- **Alternatives**: iroh's after-handshake hook (the same guarantee, with the admitted peer to be handed
+  across by the connection's identity); certificates in the handshake (iroh speaks raw public keys
+  only).
 
 ## R6 — The version in the ALPN
 
@@ -77,9 +79,11 @@ design questionnaire are cited as Q1 to Q9 of this rework.
 
 ## R8 — Keep-alive
 
-- **Decision**: the instance's interval (15 s by default) as QUIC's keep-alive, for the connection
-  and for every path; none when the instance turns it off.
-- **Rationale**: FR-015 (Q5 of the rework).
+- **Decision**: iroh's own heartbeat, every 5 s on the connection and on each path; no option.
+- **Rationale**: FR-015. iroh's multipath keeps a path only while it hears from it — a path's idle
+  timeout is at most 15 s and its keep-alive at most 5 s, a larger value being ignored with a warning —
+  so the 15 s interval and the "off" setting first planned (Q5) cannot hold; the requirement follows the
+  transport.
 
 ## R9 — The Mainline table
 
@@ -104,6 +108,19 @@ design questionnaire are cited as Q1 to Q9 of this rework.
   `Sender`, `Receiver`, `Events`, `Event`, `Ended`, `Groups`, `Error` — with dials by `PublicKey`
   and `Locator`s; no iroh, noq, rustls or table type is named in a public signature.
 - **Rationale**: FR-020; Principle IX.
+
+## R13 — Chains of Ed25519 keys
+
+- **Decision**: a link is a key and its parent's Ed25519 signature over `lynx-chain-v1`, a zero byte
+  and the key (spec 002); a chain is up to four links, leaf first; validation walks up from the leaf
+  until the link the group's authority signed, each signature checked with `ed25519-dalek`'s strict
+  verification. The admission message carries the links as they are, 96 bytes each. Keys and links are
+  hexadecimal text in the configuration; the identity key stays PKCS #8 PEM, as openssl writes it.
+  `scripts/chain.sh` makes keys with `openssl genpkey` and signs links with `openssl pkeyutl -rawin`.
+- **Rationale**: the maintainer's decision: the transport proves raw Ed25519 keys, so the chain need be
+  nothing more. X.509 parsing, `rustls-webpki` and the SHA-256 of key identifiers leave with it.
+- **Alternatives**: X.509 certificates (the first design); an expiry in each link (validity left to
+  revocation through the blacklist, Assumptions of 002).
 
 ## R12 — Dependencies and the lock
 

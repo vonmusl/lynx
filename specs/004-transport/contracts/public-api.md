@@ -1,6 +1,6 @@
 # Contract: the public API of lynx-core
 
-The names an application uses. No type of iroh, its QUIC stack, the table crates, rustls, webpki, sntrup761 or the curve crates
+The names an application uses. No type of iroh, its QUIC stack, the table crates, rustls, sntrup761 or the curve crates
 appears here (004 FR-020). Every fallible call returns its module's error type.
 
 ## `random`
@@ -32,25 +32,31 @@ impl NodeId {
 }
 ```
 
-## `cert`
+## `chain`
 
 ```rust
-pub struct Certificate;                    // shared DER bytes
-impl Certificate {
-    pub fn from_der(der: &[u8]) -> Result<Certificate, Error>;
-    pub fn from_pem(pem: &str) -> Result<Vec<Certificate>, Error>;
-    pub fn public_key(&self) -> PublicKey;
+pub const MAX_CHAIN: usize = 4;
+pub struct Link;                           // a key and its parent's signature of it
+impl Link {
+    pub fn from_bytes(bytes: &[u8; 96]) -> Result<Link, Error>;
+    pub fn from_text(text: &str) -> Result<Link, Error>;    // 192 hexadecimal digits
+    pub fn to_bytes(&self) -> [u8; 96];
+    pub fn key(&self) -> PublicKey;
 }
-pub enum ValidityCheck { HostClock, Fixed(std::time::SystemTime) }
-pub fn validate(chain: &[Certificate], authority: &Certificate, depth: u8, validity: &ValidityCheck)
-    -> Result<ValidatedPath, Error>;
+pub struct Chain;                          // 0 to 4 links, leaf first
+impl Chain {
+    pub fn new(links: Vec<Link>) -> Result<Chain, Error>;
+    pub fn links(&self) -> &[Link];
+    pub fn validate(&self, leaf: &PublicKey, authority: &PublicKey, depth: u8) -> Result<ValidatedPath, Error>;
+}
+pub struct ValidatedPath;                  // keys(): the leaf's, …, the authority's
 ```
 
 ## `lists`
 
 ```rust
 pub struct GroupName(u8);
-pub struct Group;    impl Group { pub fn new(authority: &Certificate, depth: u8, name: GroupName) -> Group; }
+pub struct Group;    impl Group { pub fn new(authority: PublicKey, depth: u8, name: GroupName) -> Group; }
 pub struct Whitelist; impl Whitelist { pub fn new(groups: Vec<Group>) -> Whitelist; }
 pub struct Blacklist; impl Blacklist { pub fn new(keys: impl IntoIterator<Item = PublicKey>) -> Blacklist; }
 pub struct Lists;    // shared; every change judges open connections again
@@ -65,7 +71,7 @@ pub enum Refused { NoGroup, Blocked { key: PublicKey } }
 ## `transport`
 
 ```rust
-pub struct Credentials; impl Credentials { pub fn new(chain: Vec<Certificate>, key: IdentityKey) -> Result<Credentials, Error>; }
+pub struct Credentials; impl Credentials { pub fn new(chain: Chain, key: IdentityKey) -> Result<Credentials, Error>; }
 pub type Check = Arc<dyn Fn(&Peer) -> Result<(), u32> + Send + Sync>;   // the application's own judgement
 pub struct Endpoint;
 impl Endpoint {
@@ -94,7 +100,7 @@ impl Connection {
     pub fn close(&self, code: u32);
     pub async fn closed(&self) -> Ended;
 }
-pub struct Peer;   // certificate(), authorities(), public_key(), id(), address(), group()
+pub struct Peer;   // chain(), public_key(), id(), address(), group()
 pub struct Stream; // priority(i32), send(&[&[u8]]), receive() -> Option<Vec<u8>>, finish(), split()
 pub enum Ended { Silent, Closed { code: u32, by: Side }, Revoked(Refused), Failed(Error) }
 pub enum Event { Opened(Peer), Ended(NodeId, Ended), GroupChanged(NodeId, GroupName), Refused, NotAdmitted(PublicKey, Refusal) }

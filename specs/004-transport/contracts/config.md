@@ -1,7 +1,8 @@
 # Contract: the configuration and its TOML form
 
 `lynx-core` takes a `Config` built in code, or parsed from TOML text the application hands it
-(feature `toml`). The parser opens no file: keys and certificates are PEM text inside the TOML. Unknown
+(feature `toml`). The parser opens no file: the identity key is PEM text inside the TOML, and the
+other keys and the links are hexadecimal text. Unknown
 keys are refused. Everything but the identity, its chain and the whitelist has a recommended default.
 
 ```toml
@@ -10,7 +11,6 @@ listen = "[::]:7523"          # default; recommended: a random port of your own
 alpn = "lynx"                 # default
 versions = [1]                # default, newest first
 group = 0xFE31                # default; the hybrid's TLS group number
-validity = "host-clock"       # default; or { fixed = "2026-01-01T00:00:00Z" }
 port-mapping = true           # default; ask the local router to map the port
 
 [endpoint.table]
@@ -29,8 +29,7 @@ stream = 262144               # default
 
 [endpoint.timing]
 opening = "10s"               # default
-idle = "30s"                  # default
-keep-alive = "15s"            # default; or "off"
+idle = "30s"                  # default; the transport's heartbeat runs every 5 s
 
 [identity]                    # required
 key = """
@@ -38,20 +37,15 @@ key = """
 ...
 -----END PRIVATE KEY-----
 """
-chain = """
------BEGIN CERTIFICATE-----
-... leaf, then the authorities above it ...
------END CERTIFICATE-----
-"""
+chain = [                     # leaf first; empty when the node's own key is an authority
+  "<192 hex digits: the leaf's key and the anchor's signature of it>",
+  "<192 hex digits: the anchor's key and the root's signature of it>",
+]
 
 [[whitelist]]                 # required, at least one group; order matters
 name = 0                      # the group's number, chosen by the application
 depth = 2
-authority = """
------BEGIN CERTIFICATE-----
-...
------END CERTIFICATE-----
-"""
+authority = "<64 hex digits of the authority's Ed25519 public key>"
 
 [blacklist]                   # optional
 keys = ["<64 hex digits of an Ed25519 public key>"]

@@ -10,17 +10,17 @@ API are in [contracts/public-api.md](contracts/public-api.md), the bytes in
 - The network, once, for the build image, the dependencies and the patched transport's sources
   (`scripts/patched.sh`, run by `tests/native.sh`).
 
-## 1. Make a network's certificates, externally
+## 1. Make a network's keys and chains, externally
 
 ```bash
-sh scripts/certs.sh root   /tmp/net/root            # root.key.pem, root.pem
-sh scripts/certs.sh anchor /tmp/net/root /tmp/net/anchor
-sh scripts/certs.sh leaf   /tmp/net/anchor /tmp/net/node-a
-sh scripts/certs.sh leaf   /tmp/net/anchor /tmp/net/node-b
-sh scripts/certs.sh inspect /tmp/net/node-a.pem     # its key, identifier, address and UUID
+sh scripts/chain.sh root  /tmp/net/root                    # root.key.pem, root.pub
+sh scripts/chain.sh issue /tmp/net/root   /tmp/net/anchor  # anchor.key.pem, .pub, .link, .chain
+sh scripts/chain.sh issue /tmp/net/anchor /tmp/net/node-a
+sh scripts/chain.sh issue /tmp/net/anchor /tmp/net/node-b
+sh scripts/chain.sh inspect /tmp/net/node-a.pub            # its identifier, address and UUID
 ```
 
-Expected: PEM files, never overwriting an existing one; `inspect` prints the node's three names.
+Expected: the files, never overwriting an existing one; `inspect` prints the node's three names.
 
 ## 2. Run every test
 
@@ -36,7 +36,7 @@ Expected: all pass. The native suites prove, among others:
 |---|---|
 | identifier ↔ address ↔ UUID round trips for random keys | 001 FR-005 to FR-008 |
 | a counting generator sees every draw; a failing one fails the operation | 001 FR-001, FR-002 |
-| chains of each broken kind refused with their reason; host clock and fixed instant | 002 FR-001 to FR-006 |
+| chains of each broken kind refused with their reason | 002 FR-001 to FR-005 |
 | a peer admitted into the first group it fits; a blocked anchor closes its peers' connections | 003 FR-001 to FR-003 |
 | two endpoints on loopback dial each other by key, ChaCha20-Poly1305 the only suite | 004 FR-001, FR-002 |
 | a dial to one key answered by another fails; no ticket, no 0-RTT on a second connection | 004 FR-006, FR-007 |

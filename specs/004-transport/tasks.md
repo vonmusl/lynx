@@ -15,15 +15,18 @@ other open task touches.
 
 ## Phase 2 — Foundation
 
+- [ ] T025 `chain/mod.rs` replaces `cert/`: `Link`, `Chain`, `ValidatedPath`, strict verification over the context, depth, the four-link bound, text forms; `identity/` gains the strict check of a signature; `lists/` takes authorities and chains of keys
+- [ ] T026 `scripts/chain.sh` replaces `scripts/certs.sh`: `root`, `issue`, `inspect`, `testset` (the throwaway keys and chains the tests read, with one broken variant per refusal), all with openssl
+
 - [ ] T007 Port `identity/key.rs` and `tls/kx.rs` to `ed25519-dalek` 3 and `curve25519-dalek` 5; their tests pass unchanged
 - [ ] T008 `tls/mod.rs`: keep the provider (ChaCha20-Poly1305 alone, the hybrid alone, the generator) and `Credentials`; drop the certificate signer, the verifiers and the QUIC configs; give iroh's secret key from the identity key's seed
-- [ ] T009 `config/mod.rs` and `config/toml.rs`: `KeepAlive::{Every, Off}` (15 s), `Table { enabled, bootstrap }`, `port_mapping`; drop `fallback` and `probe`; defaults and validation; TOML as contracts/config.md
+- [ ] T009 `config/mod.rs` and `config/toml.rs`: `Table { enabled, bootstrap }`, `port_mapping`; drop `keep_alive`, `validity`, `fallback` and `probe`; keys and links as hexadecimal text; defaults and validation; TOML as contracts/config.md
 
 ## Phase 3 — US1 and US2: dial by key, admit, then carry data (P1)
 
 - [ ] T010 `transport/error.rs`: the error type of contracts and FR-024; refusals and their close codes (contracts/wire.md)
-- [ ] T011 `transport/admit.rs`: the hook — the admission message, its bounds and deadline, validation, leaf key = proven key, lists and the application's check; the admitted peer kept for the connection
-- [ ] T012 `transport/endpoint.rs`: bind (secret key, provider, ALPNs per version, no relay, keep-alive, idle, windows, stream cap, datagram buffer, session resumption off, port mapper, table), the accept loop with the cap and `accept_with` (no token), dial by key at locators with the versions offered, events, close
+- [ ] T011 `transport/admit.rs`: right after the handshake — the admission message of links, its bounds and deadline, validation, leaf key = proven key, lists and the application's check
+- [ ] T012 `transport/endpoint.rs`: bind (secret key, provider, ALPNs per version, no relay, idle, windows, stream cap, datagram buffer, session resumption off, port mapper, table), the accept loop with the cap and `accept_with` (no token), dial by key at locators with the versions offered, events, close
 - [ ] T013 `transport/mod.rs`: `Peer`, `Connection` (version from the ALPN, live re-judgement on list changes, `Ended`), `Event`, `Events`, `Groups`
 - [ ] T014 [P] Socket suite `crates/lynx-core/tests/transport.rs`: connect both ways on loopback; ChaCha20-Poly1305 only; a dial to one key answered by another; refusal by group, by leaf mismatch, by blacklist, by the application's check; versions agreed and refused; a blocked peer revoked live
 
@@ -45,6 +48,6 @@ other open task touches.
 
 - [ ] T020 `tests/contracts/cargo-deps.sh`: the new closed list, the two patched packages allowed as path sources and only those, the ceiling at the new lock count
 - [ ] T021 `tests/contracts/wrapped-libraries.sh`: iroh, noq and the table crates only in `transport/`; rustls only in `tls/`
-- [ ] T022 Documents: `docs/transport.md`, `docs/tls.md`, `docs/patches.md`, `docs/organization.md`, `README.md`, `AGENTS.md`
+- [ ] T022 Documents: `docs/transport.md`, `docs/tls.md`, `docs/chain.md` (replacing `docs/cert.md` and `docs/certs.md`), `docs/patches.md`, `docs/organization.md`, `README.md`, `AGENTS.md`
 - [ ] T023 `mise run test`, `mise run clippy`, `mise run lint`, all green
 - [ ] T024 Every requirement of 001 to 005 to `[implemented]` with its code and test paths; FR-025 and FR-027 also in `checklists/field.md`; `specs/deviations.md` emptied; plan and tasks moved to `features/001-transfer-layer/`

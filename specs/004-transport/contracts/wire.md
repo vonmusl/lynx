@@ -25,20 +25,22 @@ each reads the other's within the opening deadline.
 
 | Element | Bytes |
 |---|---|
-| Admission | `0x01` · count (1 byte, 1–4) · each certificate: length (4 bytes, network order) · its DER, leaf first |
+| Admission | `0x01` · count (1 byte, 0–4) · each link, leaf first: its key (32 bytes) · its signature (64 bytes) |
+| A link's signature | Ed25519 by the key above, over `lynx-chain-v1` · `0x00` · the link's key (spec 002) |
 
-The whole message is bounded by the message cap. A refused peer's connection is closed with the
-refusal's code:
+A refused peer's connection is closed with the refusal's code, above every code an application gives
+(a `u32`):
 
 | Code | Refusal |
 |---|---|
-| `0x4C01` | the chain fits no group |
-| `0x4C02` | a key on the path is on the blacklist |
-| `0x4C03` | the leaf's key is not the key the handshake proved |
-| `0x4C04` | the application's check refused the peer (its own code travels as the reason) |
-| `0x4C05` | the admission message is malformed or too large |
-| `0x4C06` | the admission did not arrive within the opening deadline |
-| `0x4C07` | the peer was blocked while connected |
+| 2³² + 1 | the chain fits no group |
+| 2³² + 2 | a key on the path is on the blacklist |
+| 2³² + 3 | the leaf's key is not the key the handshake proved |
+| 2³² + 4 | the application's check refused the peer |
+| 2³² + 5 | the admission message is malformed or too large |
+| 2³² + 6 | the admission did not arrive within the opening deadline |
+| 2³² + 7 | the peer was blocked while connected |
+| 2³² + 256 | a message on a stream was over the receiver's ceiling |
 
 ## Streams
 
