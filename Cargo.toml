@@ -1,0 +1,11 @@
+# lynx — the workspace: the transfer layer (lynx-net) and, from feature 002, the VPN (lynx-vpn).
+[workspace]
+resolver = "3"
+members = ["crates/lynx-net"]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.97"
+license = "LGPL-3.0-or-later WITH LGPL-3.0-linking-exception"
+repository = "https://github.com/vonmusl/lynx"

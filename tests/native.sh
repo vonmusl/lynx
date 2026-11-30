@@ -17,13 +17,16 @@
 # downloads and the build output live in .build of the repository, ignored by
 # git, mounted into every run, so nothing is downloaded or compiled twice. The
 # dependencies are fetched there once, with the network; the suites then run
-# with no network at all. On x86_64 the suites build with AVX2 on, so that
+# with no network at all. Before them, scripts/certs.sh makes a fresh set of throwaway chains — good
+# ones and one broken variant per refusal — into the build output's certs/ folder, and the tests read
+# it through LYNX_TEST_CERTS: certificates are made outside lynx, by the same openssl tooling an
+# operator uses. On x86_64 the suites build with AVX2 on, so that
 # sntrup761 runs its vector code here as it does in a shipped build; the host
 # must have AVX2.
 #
 # Folders under .build, kept between runs:
 #   test/cargo    cargo's downloads (CARGO_HOME)
-#   test/target   the build output
+#   test/target   the build output, and certs/: the throwaway chains of the last run
 
 set -eu
 
@@ -83,4 +86,4 @@ podman run --rm --network none --timeout 1800 \
 	--volume "$cargo:/cargo" \
 	--volume "$target:/target" --env CARGO_TARGET_DIR=/target \
 	--env CARGO_TARGET_X86_64_UNKNOWN_LINUX_MUSL_RUSTFLAGS="-C target-feature=+avx2" \
-	"$image" sh -c "$command"
+	"$image" sh -c 'rm -rf /target/certs && sh scripts/certs.sh testset /target/certs >/dev/null && LYNX_TEST_CERTS=/target/certs && export LYNX_TEST_CERTS && '"$command"
