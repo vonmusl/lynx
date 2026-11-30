@@ -33,12 +33,14 @@
 The constitution lets a specification name technology only where the name is the rule. This list is
 meant to shrink.
 
-- QUIC version 1, TLS 1.3, QUIC datagrams (FR-001, FR-002, FR-012): the wire protocols that cross the boundary
-- ChaCha20-Poly1305, sntrup761 + X25519, Ed25519, AES-128-GCM for Initial and Retry packets, the private-use group number 0xFE31 (FR-002): the cryptographic primitives, the one protocol-imposed exception and the default number on the wire
-- Application-layer protocol negotiation, session resumption, early data, server name (FR-005, FR-006): TLS security parameters
-- UDP, TCP and the QUIC fixed bit (FR-001, FR-016, FR-019): the carriers and the packet bit that crosses the network
-- ICMP destination unreachable (FR-023): the network signal reported
-- Keep-alive values 25 s, 15 s, 10 s, 10 min, 80–100%, 128 paths (FR-015): security and reliability parameters
+- iroh's protocol (Purpose and Scope, AD-03): the peer-to-peer transport other nodes speak — the wire that crosses the boundary
+- QUIC version 1, TLS 1.3, raw public keys, QUIC datagrams (FR-001, FR-002, FR-012): the wire protocols that cross the boundary
+- ChaCha20-Poly1305, sntrup761 + X25519, Ed25519, AES-128-GCM after ChaCha20-Poly1305, the private-use group number 0xFE31 (FR-002): the cryptographic primitives, the transport-imposed exception and the default number on the wire
+- Application-layer protocol negotiation with the version in the name, session resumption, early data, server name (FR-005, FR-006): TLS security parameters
+- UDP (FR-001): the carrier that crosses the network
+- The Mainline distributed table and its signed records (FR-025, FR-026): the public system a node is found through
+- Router port mapping (FR-027): the protocols spoken to the local router
+- Keep-alive interval 15 s (FR-015): a reliability parameter
 
 ## Notes
 

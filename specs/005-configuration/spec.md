@@ -72,7 +72,7 @@ in code.
 
 ### Functional Requirements
 
-- **FR-001** `[pending]` — The system MUST declare its configuration as typed structures — the endpoint's options (listen address, application protocol, versions, limits, deadlines, keep-alive, fallback and probe intervals, key-exchange group number, certificate validity method), the credentials (the identity key and its chain), the whitelist and the blacklist — that an application can build in code and hand to lynx.
+- **FR-001** `[pending]` — The system MUST declare its configuration as typed structures — the endpoint's options (listen address, application protocol, versions, limits, deadlines, keep-alive interval, key-exchange group number, certificate validity method, whether to publish in and look up the public table, whether to ask the router for a port mapping), the credentials (the identity key and its chain), the whitelist and the blacklist — that an application can build in code and hand to lynx.
   - **Standard**: —
   - **Code**: —
   - **Test**: —
@@ -80,7 +80,7 @@ in code.
   - **Standard**: [ETSI-303-645] §5.13-1 · [NIST-800-53] SI-10 (clause not verified)
   - **Code**: —
   - **Test**: —
-- **FR-003** `[pending]` — The system MUST give every option a good, recommended default wherever one exists — limits, deadlines, intervals, versions, the application protocol, the key-exchange group number, the method of checking certificate validity —, documented with the option and overridable by the application; and require only what has no safe default: the identity key, its chain and the whitelist.
+- **FR-003** `[pending]` — The system MUST give every option a good, recommended default wherever one exists — limits, deadlines, intervals, versions, the application protocol, the key-exchange group number, the method of checking certificate validity, the public table and the port mapping both on —, documented with the option and overridable by the application; and require only what has no safe default: the identity key, its chain and the whitelist.
   - **Standard**: —
   - **Code**: —
   - **Test**: —

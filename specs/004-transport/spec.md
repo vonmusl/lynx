@@ -4,20 +4,24 @@
 
 ## Purpose and Scope
 
-Two lynx nodes talk over one kind of connection: QUIC whose handshake is mutual TLS 1.3, with one
-cipher suite, one post-quantum hybrid key exchange and one signature scheme. A node has one
-**endpoint** — one address and port, UDP and TCP — from which it both dials and accepts. Every
-connection proves both ends, agrees a protocol version, and then carries messages on streams and
-packets as datagrams, until silence, a close or a revocation ends it.
+Two lynx nodes talk over the connections of a peer-to-peer transport, iroh's protocol: QUIC whose
+handshake is mutual TLS 1.3 with raw public keys, one preferred cipher suite, one post-quantum
+hybrid key exchange and one signature scheme. A node has one **endpoint**, bound to one UDP port,
+from which it dials peers by their key and accepts them. Right after the handshake the two ends
+exchange their certificate chains and admit or refuse each other; only then does the application
+see the connection, which carries messages on streams and packets as datagrams until silence, a
+close or a revocation ends it. A node can be found with no server at all: it publishes its
+addresses in a public distributed table, under a record its own key signs.
 
-**In scope**: the endpoint; the TLS profile and the key exchange; credentials; admission during and
-after the handshake; dialing by identifier; version negotiation; streams, messages and datagrams;
-limits and deadlines; keep-alive, adapted to NAT; carrying a connection over TCP when UDP does not
-pass; the randomness of QUIC; how a connection ends; what the application sees of a connection.
+**In scope**: the endpoint; dialing by key; finding a peer's addresses — given with the dial, or
+looked up in the public table —; asking the local router to open a port; the TLS profile and the
+key exchange; credentials; admission right after the handshake; the protocol name and its version;
+streams, messages and datagrams; limits and deadlines; keep-alive; the randomness of the handshake;
+how a connection ends; what the application sees of a connection.
 
 **Out of scope**: validating a chain (`specs/002-certificates`); the lists a peer is judged by
-(`specs/003-membership`); the options' form (`specs/005-configuration`); relays and NAT traversal, a
-later domain.
+(`specs/003-membership`); the options' form (`specs/005-configuration`); relays and the NAT
+traversal they coordinate, a later feature; forwarding through other nodes, a later domain.
 
 ## Normative References
 
@@ -27,57 +31,64 @@ later domain.
 | `RFC-9001` | TLS inside QUIC, and the Initial and Retry packets' protection |
 | `RFC-9221` | QUIC datagrams |
 | `RFC-8446` | TLS 1.3: version, suite, groups, mutual authentication |
+| `RFC-7250` | Raw public keys in the TLS handshake |
 | `RFC-9325` | Secure configuration of TLS |
-| `RFC-7301` | The application protocol each use names |
+| `RFC-7301` | The application protocol, and its version, each use names |
 | `RFC-8439` | ChaCha20-Poly1305 |
 | `NTRU-PRIME` | sntrup761 |
 | `SNTRUP-SSH` | The model of the sntrup761 + X25519 hybrid |
 | `RFC-7748` | X25519 |
 | `RFC-8032` | Ed25519 |
-| `RFC-9308` | Networks that block UDP |
+| `BEP-0005` | The Mainline distributed table |
+| `BEP-0044` | Signed, mutable records in the table |
+| `LIT-PKARR` | Records of addresses published under a public key |
+| `RFC-6887` | Asking the local router for a port mapping |
 | `RFC-8085` | Keep-alive pacing for NAT bindings |
+| `LIT-IROH` | The peer-to-peer transport and its protocol |
 | `NIST-800-53` | Denial-of-service protection, input validation, error handling |
 
 ## User Scenarios & Testing *(mandatory)*
 
-### User Story 1 - One endpoint dials and accepts (Priority: P1)
+### User Story 1 - One endpoint dials by key and accepts (Priority: P1)
 
-A node opens one endpoint on one port; from it, it dials peers and accepts peers, and every connection,
-whichever end opened it, proves both nodes before carrying a byte for the application.
+A node opens one endpoint on one port; from it, it dials peers by their key and accepts peers, and
+every connection, whichever end opened it, proves both keys before anything else.
 
-**Why this priority**: a single port that both dials and accepts is what direct peer-to-peer paths are
-built on.
+**Why this priority**: a single port that both dials and accepts, reached by key, is what direct
+peer-to-peer paths are built on.
 
-**Independent Test**: open two endpoints on loopback; each dials the other; both connections open, each
-end seeing the other's proven identity.
+**Independent Test**: open two endpoints on loopback; each dials the other by key at its address;
+both connections open, each end seeing the other's proven identity.
 
 **Acceptance Scenarios**:
 
-1. **Given** two endpoints with chains to a common root, **When** one dials the other, **Then** both
-   get a connection with the other's proven key, identifier and address
-2. **Given** a peer whose chain fits no group, **When** it dials, **Then** the handshake ends and no
-   connection exists on either side
-3. **Given** a dial by identifier, **When** the key at the address gives another identifier, **Then**
-   the handshake ends with the reason, before any data
+1. **Given** two endpoints with chains to a common root, **When** one dials the other by key, **Then**
+   both get a connection with the other's proven key, identifier and address
+2. **Given** a dial to a key, **When** the node at the address proves another key, **Then** the
+   handshake ends and no connection exists
 
 ---
 
-### User Story 2 - Prove first, agree a version, then carry data (Priority: P1)
+### User Story 2 - Prove, admit, then carry data (Priority: P1)
 
-After the handshake, both ends check each other, agree a protocol version on a stream the application
-never sees, and only then hand the connection to the application.
+After the handshake, both ends exchange their chains on the connection, validate and judge each
+other, and only then hand the connection to the application, under the newest protocol version both
+speak.
 
-**Why this priority**: no application byte may cross before both ends are proven and speak a common
-version.
+**Why this priority**: no application byte may cross before both ends are proven, admitted and speak
+a common version.
 
-**Independent Test**: offer disjoint version lists; see the dial fail with the peer's versions named.
+**Independent Test**: dial with a chain that fits no group; see the connection closed with the
+refusal's code, and the accepting application never told of it.
 
 **Acceptance Scenarios**:
 
-1. **Given** overlapping version lists, **When** a connection opens, **Then** both ends use the newest
-   version both speak
-2. **Given** disjoint version lists, **When** a connection opens, **Then** the dial fails, naming the
-   versions the peer speaks
+1. **Given** a peer whose chain fits no group, **When** it dials, **Then** the connection is closed
+   before either application sees it, the dialing end learning the refusal
+2. **Given** a peer whose chain's leaf is not the key it proved, **When** it dials, **Then** it is
+   refused
+3. **Given** overlapping version lists, **When** a connection opens, **Then** both ends use the newest
+   version both speak; **Given** disjoint ones, **Then** the handshake fails
 
 ---
 
@@ -101,23 +112,24 @@ whole messages arrive and datagrams arrive or be lost whole.
 
 ---
 
-### User Story 4 - When UDP does not pass, TCP carries the same connection (Priority: P2)
+### User Story 4 - Found with no server (Priority: P2)
 
-On a network that drops UDP, the dialing end also tries the same address and port over TCP, and the
-connection — the same QUIC connection, with no second cipher — runs over it, returning to UDP when it
-passes again.
+A node publishes its addresses in the public distributed table; another node that knows only its key
+looks them up there and dials it.
 
-**Why this priority**: a share of networks block UDP; lynx must still connect.
+**Why this priority**: a network that needs one operator's server stops when that server does; lynx
+must connect without any.
 
-**Independent Test**: block UDP between two endpoints; see the connection open over TCP; unblock it;
-see it return to UDP.
+**Independent Test**: on a table of nodes run on loopback, start two endpoints; one dials the other by
+key alone; the connection opens.
 
 **Acceptance Scenarios**:
 
-1. **Given** UDP blocked, **When** a node dials, **Then** the connection opens over TCP after the
-   fallback wait
-2. **Given** a connection on TCP, **When** UDP passes again, **Then** the connection returns to UDP at
-   the next probe
+1. **Given** a node publishing in the table, **When** another dials its key with no address, **Then**
+   the connection opens at the address the table gave
+2. **Given** a record that another key signed, **When** it is looked up, **Then** it is ignored
+3. **Given** the table disabled, **When** the node runs, **Then** it publishes nothing and looks up
+   nothing
 
 ---
 
@@ -140,33 +152,32 @@ timeout and see the connection end as silent.
 
 ### Edge Cases
 
-- A TCP connection to the endpoint's port that brings no packet within the opening deadline, or a
-  length that is not a packet's, is closed.
-- A UDP datagram whose QUIC fixed bit is clear never belongs to a connection; it is set aside for a
-  later protocol.
+- A chain message larger than its bound, or one that does not arrive within the opening deadline,
+  closes the connection as refused.
 - A connection whose peer is blocked mid-stream ends at once, as revoked, whatever it was sending.
+- A record in the table that is older than one already seen for the same key is ignored.
 
 ## Requirements *(mandatory)*
 
 ### Functional Requirements
 
-- **FR-001** `[pending]` — The system MUST offer an endpoint that listens on UDP and TCP at the same address and port — an unspecified address meaning every IPv6 and IPv4 address of the host —, from which the application dials a peer at an IP address and port — always both, never an address alone, since every node may listen on a port of its own — and accepts whoever dials, says the IP address and port it listens on, and closes.
+- **FR-001** `[pending]` — The system MUST offer an endpoint bound to one UDP address and port — an unspecified address meaning every IPv6 and IPv4 address of the host —, from which the application dials a peer by its public key, at the IP addresses and ports it gives — always both, never an address alone, since every node may listen on a port of its own — or at those a lookup finds, and accepts whoever dials; says the IP addresses and ports it listens on; and closes.
   - **Standard**: [RFC-9000] §5 (clause not verified)
   - **Code**: —
   - **Test**: —
-- **FR-002** `[pending]` — The system MUST open every connection with the TLS 1.3 handshake inside QUIC version 1, speaking only TLS 1.3, only the ChaCha20-Poly1305 suite, only Ed25519 signatures and only the sntrup761 + X25519 hybrid key exchange — under the TLS group number the instance is configured with, the private-use number 0xFE31 by default, the session secret depending on both halves —, refusing a peer that does not offer each; and protect every packet under a handshake key with ChaCha20-Poly1305, the Initial and Retry packets being protected as QUIC fixes them.
-  - **Standard**: [RFC-8446] §4.2.7 · [RFC-9001] §5 · [RFC-8439] §2.8 · [NTRU-PRIME] · [RFC-7748] §5 (clause not verified)
+- **FR-002** `[pending]` — The system MUST open every connection with the TLS 1.3 handshake inside QUIC version 1, each end proving its Ed25519 key as a raw public key, with no certificate in the handshake; agree only the sntrup761 + X25519 hybrid key exchange — under the TLS group number the instance is configured with, the private-use number 0xFE31 by default, the session secret depending on both halves —, refusing a peer that does not offer it; offer ChaCha20-Poly1305 as the preferred suite, so that two lynx nodes always agree it, and AES-128-GCM only after it, as the transport requires for the Initial packets (AD-05); and protect the Initial packets as QUIC fixes them.
+  - **Standard**: [RFC-8446] §4.2.7 · [RFC-7250] §4.1 · [RFC-9001] §5 · [RFC-8439] §2.8 · [NTRU-PRIME] · [RFC-7748] §5 (clause not verified)
   - **Code**: —
   - **Test**: —
-- **FR-003** `[pending]` — The system MUST present, as an end's credentials, its certificate followed by the authorities above it the peer does not hold, with the private key of that certificate, checking that the two match; the same credentials when dialing and when accepting; and hand the key to the TLS layer as a signer, NEVER as bytes, wiping it and every copy when it stops being used.
+- **FR-003** `[pending]` — The system MUST take, as an end's credentials, its identity key and its chain — its certificate, whose key MUST be the identity's public key, followed by the authorities above it the peer does not hold —, refusing credentials whose two parts do not match; use the same credentials when dialing and when accepting; and wipe the key and every copy when it stops being used.
   - **Standard**: [RFC-8446] §4.4.2 (clause not verified)
   - **Code**: —
   - **Test**: —
-- **FR-004** `[pending]` — The system MUST, during the handshake, validate the peer's chain against the whitelist and refuse a chain that fits no group; and, once the handshake ends — when the peer has shown it holds its certificate's key, NEVER on a certificate alone, which anyone can copy —, judge the proven peer against the blacklist and run the application's own check, before any other byte of the connection.
+- **FR-004** `[pending]` — The system MUST, right after the handshake and before any application data, have each end send its chain to the other as one bounded message on the connection's first stream; validate the chain received (`specs/002-certificates`), refuse it when its leaf's key is not the key the handshake proved, and judge the proven peer against the whitelist and the blacklist (`specs/003-membership`) and the application's own check; and close a connection that is not admitted, with the refusal's code, before the application learns of it, the other end learning the refusal.
   - **Standard**: [RFC-8446] §4.4.3 (clause not verified)
   - **Code**: —
   - **Test**: —
-- **FR-005** `[pending]` — The system MUST require, on both ends, the application protocol the use names — one fixed name per use, which does not change with the protocol version — and refuse in the handshake, before any stream, a peer that does not offer it or picks another.
+- **FR-005** `[pending]` — The system MUST name, in the handshake, the application protocol of the use together with its version — the use's name, a slash and the version number —, the dialing end offering the versions the application gives it, newest first, at most 16, and the accepting end taking the first of them it also speaks; refuse in the handshake, before any stream, a peer with no version in common; and tell the application the version agreed.
   - **Standard**: [RFC-7301] §3.2 (clause not verified)
   - **Code**: —
   - **Test**: —
@@ -174,19 +185,15 @@ timeout and see the connection end as silent.
   - **Standard**: [RFC-8446] §2.2 · [RFC-9325] §4 (clause not verified)
   - **Code**: —
   - **Test**: —
-- **FR-007** `[pending]` — The system MUST let the dialing end ask for a node by its identifier and check, inside the handshake — after the chain fits and before the handshake ends —, that the key of the other end's certificate gives that identifier; a key that does not give it ends the handshake with the alert of a certificate that is not of the name asked for, and no connection comes to exist; the dialing end learns the identifier asked for and the one the key gave.
+- **FR-007** `[pending]` — The system MUST let the dialing end name the node it wants by its public key — its identifier and address following from it —, and end the handshake, with no connection, when the key the other end proves is not that one, telling the dialing end the key it asked for.
   - **Standard**: [RFC-8446] §6.2 (clause not verified)
   - **Code**: —
   - **Test**: —
-- **FR-008** `[pending]` — The system MUST agree the protocol version of every connection by a negotiation of its own, whose messages never change, made after both ends have proven and checked each other and before any application data, on an internal stream no application sees: the dialing end offers the versions the application gives it, newest first, at most 16; the accepting end picks, from its own list, the first the dialing end offered, or refuses, listing its own; and only then hand the connection to the application, a refusal or the lack of a common version being an error of the dial.
+- **FR-009** `[pending]` — The system MUST give, of every connection, the peer the handshake proved and admission accepted — its certificate, the chain it presented, its public key, its identifier and address, and the group it was admitted into —, the IP address and port it is reached at now, and nothing more about who it is.
   - **Standard**: —
   - **Code**: —
   - **Test**: —
-- **FR-009** `[pending]` — The system MUST give, of every connection, the peer the handshake proved — its certificate, the chain it presented, its public key, its identifier and address, and the group it was admitted into — and the IP address and port of the other end, and nothing more about who it is.
-  - **Standard**: —
-  - **Code**: —
-  - **Test**: —
-- **FR-010** `[pending]` — The system MUST let either end of a connection open bidirectional streams, each beginning with a one-byte tag the opening end writes and the other end receives when accepting it; cap at the number the application gives the streams the peer keeps open at once, besides the internal one; and, when more than one stream has something to send, send first the one with the higher priority the application gave it.
+- **FR-010** `[pending]` — The system MUST let either end of a connection open bidirectional streams, each beginning with a one-byte tag the opening end writes and the other end receives when accepting it; cap at the number the application gives the streams the peer keeps open at once, besides the one admission uses; and, when more than one stream has something to send, send first the one with the higher priority the application gave it.
   - **Standard**: [RFC-9000] §4.6 (clause not verified)
   - **Code**: —
   - **Test**: —
@@ -194,11 +201,11 @@ timeout and see the connection end as silent.
   - **Standard**: [NIST-800-53] SI-10 (clause not verified)
   - **Code**: —
   - **Test**: —
-- **FR-012** `[pending]` — The system MUST let either end of a connection send and receive unreliable datagrams on it once the version is agreed, each delivered whole or not at all; refuse a datagram larger than the connection's current maximum, naming the maximum; tell the application that maximum as it changes; and bound what it holds of datagrams received and not yet taken.
+- **FR-012** `[pending]` — The system MUST let either end of a connection send and receive unreliable datagrams on it once it is admitted, each delivered whole or not at all; refuse a datagram larger than the connection's current maximum, naming the maximum; tell the application that maximum as it changes; and bound what it holds of datagrams received and not yet taken.
   - **Standard**: [RFC-9221] §5 (clause not verified)
   - **Code**: —
   - **Test**: —
-- **FR-013** `[pending]` — The system MUST cap the endpoint's connections at the number the application gives, counting the open ones, the ones opening and the TCP connections of the fallback path; refuse the one over the cap before the handshake, telling the application of each refused dial once, even when its opening arrives in several packets; give up an opening — handshake, checks and negotiation — that does not end within the deadline the application gives; and bound what it holds of connections still on their way in.
+- **FR-013** `[pending]` — The system MUST cap the endpoint's connections at the number the application gives, counting the open ones and the ones opening; refuse the one over the cap before the handshake, telling the application of each refused dial once; give up an opening — handshake and admission — that does not end within the deadline the application gives; and bound what it holds of connections still on their way in.
   - **Standard**: [NIST-800-53] SC-5 · [RFC-9000] §8.1 (clause not verified)
   - **Code**: —
   - **Test**: —
@@ -206,54 +213,47 @@ timeout and see the connection end as silent.
   - **Standard**: [RFC-9000] §10.1 (clause not verified)
   - **Code**: —
   - **Test**: —
-- **FR-015** `[pending]` — The system MUST keep every connection's path alive with signs of life — by default at an interval that adapts to the NAT on the path, or at the fixed interval, or not at all, as the instance is configured —, the adaptive interval starting at 25 s; 5 s shorter, down to a floor of 15 s, when a connection to the same peer died silent and reopened within 10 s; 1 s longer, up to 25 s, for every 10 minutes a connection lives; each interval taken at 80–100% of its value at random; remembering the interval of at most 128 paths.
-  - **Standard**: [RFC-8085] §3.5 (clause not verified)
+- **FR-015** `[pending]` — The system MUST keep every connection's path alive with signs of life at the interval the instance is configured with — 15 s by default, below the shortest common NAT binding timeout —, or send none when the instance is configured so.
+  - **Standard**: [RFC-9000] §10.1.2 · [RFC-8085] §3.5 (clause not verified)
   - **Code**: —
   - **Test**: —
-- **FR-016** `[pending]` — The system MUST carry a connection's packets over UDP or, when UDP does not pass, over a TCP connection to the same address and port, each packet preceded by its length and with no cipher of the path: the dialing end sends over UDP and, with no packet from the peer within the fallback wait the application gives, over TCP too; each end sends to a peer by the path the peer's last packet came by; and while a connection runs over TCP, UDP is tried again at the probe interval the application gives, and the connection returns to it when it passes.
-  - **Standard**: [RFC-9308] §3.1 (clause not verified)
+- **FR-018** `[pending]` — The system MUST draw every random value of the TLS handshake — its random fields, the key shares and the hybrid's encapsulation — from the randomness interface (`specs/001-keys-and-identity`); the transport's own random values come from its generator (AD-06); and issue no address-validation token and send no Retry.
+  - **Standard**: [RFC-8446] §4.1.2 · [RFC-9000] §8.1 (clause not verified)
   - **Code**: —
   - **Test**: —
-- **FR-017** `[pending]` — The system MUST close a TCP connection to the endpoint's port that brings no packet of a connection within the opening deadline, or that brings a length that is not a packet's.
-  - **Standard**: [NIST-800-53] SC-5 (clause not verified)
-  - **Code**: —
-  - **Test**: —
-- **FR-018** `[pending]` — The system MUST draw every random value of QUIC — the connection IDs, the first destination ID a dialing end sends, the stateless reset key, the token key and the seed of a connection's generator — from the randomness interface (`specs/001-keys-and-identity`), and issue no address-validation token and send no Retry.
-  - **Standard**: [RFC-9000] §5.1 · [RFC-9000] §10.3 (clause not verified)
-  - **Code**: —
-  - **Test**: —
-- **FR-019** `[pending]` — The system MUST keep the QUIC fixed bit set in every packet the endpoint sends and not advertise greasing it, so that a datagram with the bit clear never belongs to a connection.
-  - **Standard**: [RFC-9000] §17.2 (clause not verified)
-  - **Code**: —
-  - **Test**: —
-- **FR-020** `[pending]` — The system MUST show the application only the endpoint, its connections, streams, datagrams, options, events and errors — no type of the QUIC library, of the TLS library or of a network socket, no packet, token or route.
+- **FR-020** `[pending]` — The system MUST show the application only the endpoint, its connections, streams, datagrams, options, events and errors — no type of the transport, of the QUIC library, of the TLS library, of the table or of a network socket, no packet, token, record or route.
   - **Standard**: —
   - **Code**: —
   - **Test**: —
-- **FR-021** `[pending]` — The system MUST publish the endpoint's events as a subscription — a connection opened, a connection ended and how, a peer's group changed, a dial refused over the cap —, delivering each one when it happens.
+- **FR-021** `[pending]` — The system MUST publish the endpoint's events as a subscription — a connection opened, a connection ended and how, a peer's group changed, a dial refused over the cap, a peer refused at admission —, delivering each one when it happens.
   - **Standard**: —
   - **Code**: —
   - **Test**: —
-- **FR-022** `[pending]` — The system MUST let a new dial to the same peer, by the same path, start from the round-trip time measured on the previous connection instead of the initial default, the handshake staying full and new; and offer the application each connection's smoothed round-trip time once measured, and nothing while it is not.
-  - **Standard**: [RFC-9000] §5.1 (clause not verified)
-  - **Code**: —
-  - **Test**: —
-- **FR-023** `[pending]` — The system MUST deliver to the application, as an event, an ICMP destination-unreachable error the host returns to a UDP datagram the endpoint sent, read from the socket's error queue when it signals, giving only the destination address and port of the datagram cited.
-  - **Standard**: —
-  - **Code**: —
-  - **Test**: —
-- **FR-024** `[pending]` — The system MUST report every failure of this domain as a typed error of its module that says the operation — bind, dial, accept, handshake, negotiate, send, receive —, the address or the peer, the cause, and the limit involved.
+- **FR-024** `[pending]` — The system MUST report every failure of this domain as a typed error of its module that says the operation — bind, dial, look up, accept, handshake, admit, send, receive —, the address or the peer, the cause, and the limit involved.
   - **Standard**: [NIST-800-53] SI-11 (clause not verified)
+  - **Code**: —
+  - **Test**: —
+- **FR-025** `[pending]` — The system MUST, when the instance enables the public table — the default —, publish the node's own IP addresses and ports in the Mainline distributed table, in a record its identity key signs, renewing it while the endpoint runs and whenever its addresses change; look up there the addresses of a peer dialed by key alone; and ignore a record whose signature does not verify, that another key signed, or that is older than one already seen. What a lookup finds is a hint: the handshake still proves the key.
+  - **Standard**: [BEP-0005] · [BEP-0044] · [LIT-PKARR] (clause not verified)
+  - **Code**: —
+  - **Test**: —
+- **FR-026** `[pending]` — The system MUST publish, in its record, its IP addresses and ports and nothing else — no certificate, group, peer or name —; and publish nothing and look up nothing when the instance disables the table.
+  - **Standard**: —
+  - **Code**: —
+  - **Test**: —
+- **FR-027** `[pending]` — The system MUST, when the instance enables it — the default —, ask the local router to map the endpoint's port, by the port-mapping protocols routers speak, and offer the mapped address and port as one of the node's own; and ask nothing when the instance disables it.
+  - **Standard**: [RFC-6887] (clause not verified)
   - **Code**: —
   - **Test**: —
 
 ### Key Entities
 
-- **Endpoint**: one IP address and port, UDP and TCP, from which a node dials and accepts.
+- **Endpoint**: one UDP port and one identity, from which a node dials and accepts.
 - **Locator**: the IP address and port a peer is reached at — always both; distinct from the peer's
   fd00::/8 address, which names it (`specs/001-keys-and-identity`).
-- **Connection**: a proven peer, an agreed version, streams and datagrams, until it ends.
-- **Credentials**: a certificate, the authorities above it, and the private key as a signer.
+- **Record**: a node's locators, signed by its key, published in the public table.
+- **Connection**: a proven and admitted peer, an agreed version, streams and datagrams, until it ends.
+- **Credentials**: the identity key and the chain whose leaf carries its public key.
 - **Proven peer**: certificate, chain, key, identifier, address and group.
 - **Stream**: a tagged, prioritized, bidirectional carrier of whole messages.
 - **Datagram**: an unreliable packet, delivered whole or not at all.
@@ -262,11 +262,12 @@ timeout and see the connection end as silent.
 
 ### Measurable Outcomes
 
-- **SC-001**: Two endpoints on loopback open a connection, proven and negotiated, in under 100 ms on a
+- **SC-001**: Two endpoints on loopback open a connection, proven and admitted, in under 100 ms on a
   small host.
-- **SC-002**: With UDP blocked, a connection opens over TCP within the fallback wait plus one handshake.
-- **SC-003**: A connection over the cap, a message over the cap and a silent peer are each handled as
-  this specification says in 100% of the tests.
+- **SC-002**: A node known only by its key, on a table run on loopback, is dialed and connected within
+  5 s of being published.
+- **SC-003**: A connection over the cap, a chain that fits no group, a message over the cap and a
+  silent peer are each handled as this specification says in 100% of the tests.
 
 ## Accepted Deviations
 
@@ -292,34 +293,46 @@ timeout and see the connection end as silent.
 - **How it reaches the goal**: the concatenated secret feeds TLS 1.3's key schedule, which hashes it with the transcript
 - **Safeguard**: the code is short and tested with the RFC 7748 vectors, small-order keys are refused, and the migration path is an audited hybrid group, at the maintainer's decision
 
-### AD-03 — A QUIC stack without a public audit
+### AD-03 — A peer-to-peer transport and QUIC stack without a public audit
 
-- **Standard**: [RFC-9000] · [RFC-9001] (clause not verified)
+- **Standard**: [RFC-9000] · [RFC-9001] · [LIT-IROH] (clause not verified)
 - **What the standard asks**: nothing about audits; constitution Principle IV asks for an audited implementation first
-- **What the system does**: runs QUIC on a widely used Rust implementation that has no public security audit, pinned at or above the release that fixes its published advisories (FR-001)
-- **Concept**: no audited QUIC implementation exists for the workspace's language, so the most used one is taken and bounded
-- **Reason**: QUIC is the transport the constitution fixes, and every candidate is unaudited
-- **Goal**: a mature transport with streams, datagrams and connection migration
-- **How it reaches the goal**: the stack's TLS is the audited one, configured with lynx's profile, and lynx bounds what a peer can make it hold (FR-013)
-- **Safeguard**: every limit is set by lynx; the stack is wrapped in one module and named nowhere else; advisories are tracked and the pin raised; the migration path is an audited stack when one exists
+- **What the system does**: runs every connection on iroh and its QUIC implementation, neither of which has a public security audit, at a major version whose wire protocol is stable (FR-001)
+- **Concept**: a maintained transport that already finds paths through NAT and between networks replaces a hand-written one, and is bounded and wrapped
+- **Reason**: the maintainer chose iroh as the transport; no audited peer-to-peer transport or QUIC stack exists for the workspace's language
+- **Goal**: direct connections between nodes wherever they are, found by key, with streams, datagrams and path migration
+- **How it reaches the goal**: the transport's TLS is the audited one, given lynx's own profile; lynx admits every peer itself, right after the handshake, and bounds what a peer can make the endpoint hold (FR-004, FR-013)
+- **Safeguard**: the transport is wrapped in one module and named nowhere else; no type of it reaches the application; advisories are tracked and the version raised; the migration path is an audited transport when one exists
 
-### AD-04 — QUIC's reset, token and connection-ID keys built in lynx
+### AD-05 — AES-128-GCM offered after ChaCha20-Poly1305
+
+- **Standard**: [RFC-9001] §5.2 (clause not verified)
+- **What the standard asks**: QUIC protects its Initial packets with AES-128-GCM; constitution Principle III accepts AES there and nowhere else
+- **What the system does**: gives the transport AES-128-GCM among the TLS 1.3 suites, after ChaCha20-Poly1305, because the transport takes the Initial packets' cipher only from that list (FR-002)
+- **Concept**: the suite is present so that QUIC can protect its Initial packets; a lynx node never prefers it
+- **Reason**: the transport accepts no other way to name the Initial cipher
+- **Goal**: ChaCha20-Poly1305 on every connection between lynx nodes, with QUIC working as it must
+- **How it reaches the goal**: every lynx node offers ChaCha20-Poly1305 first, and the accepting end takes the dialing end's order, so two lynx nodes always agree it
+- **Safeguard**: a peer that asks for AES-128-GCM must still be admitted, and AES-128-GCM is not a weak cipher; the migration path is a transport that takes the Initial cipher apart from the suites, after which the suite leaves the list
+
+### AD-06 — The transport's own random values and keys
 
 - **Standard**: [RFC-9000] §10.3 (clause not verified)
-- **What the standard asks**: stateless reset tokens and connection IDs unpredictable to an outsider
-- **What the system does**: derives stateless reset tokens and connection IDs with BLAKE3 keyed by keys drawn from the randomness interface, and keeps the never-issued token key under ChaCha20-Poly1305, instead of the QUIC library's HMAC and AES defaults (FR-018)
-- **Concept**: the primitives of the constitution's list replace the library's defaults
-- **Reason**: the library's defaults use primitives outside the list
-- **Goal**: QUIC's own secrets made only of Bernstein primitives and the application's randomness
-- **How it reaches the goal**: each value is a keyed hash or an AEAD under a fresh random key
-- **Safeguard**: the constructions are a few lines over the listed primitives, tested for uniqueness and verification; the migration path follows the QUIC stack's
+- **What the standard asks**: stateless reset tokens and connection IDs unpredictable to an outsider; constitution Principle III draws every random byte through lynx's randomness interface and keeps to its list of primitives
+- **What the system does**: lets the transport draw its connection IDs, path challenges and reset and token keys from its own generator, seeded by the operating system, and build them with its own primitives (FR-018)
+- **Concept**: values internal to QUIC stay with the stack that uses them
+- **Reason**: the transport offers no way to supply its generator or its key constructions
+- **Goal**: QUIC's own secrets unpredictable to an outsider
+- **How it reaches the goal**: the transport's generator is seeded by the operating system's
+- **Safeguard**: none of these values protects application data, which the TLS keys — drawn through the interface — protect; the migration path is a transport that takes its generator from the application
 
 ## Assumptions
 
 - The application gives credentials made externally, and the lists of `specs/003-membership`.
-- Relays and NAT traversal are a later domain; until then a connection needs one end reachable.
+- Until relays come, a connection needs one end reachable: a public address, a port the router
+  mapped, or the same local network.
 
 ## Related Documentation
 
 - [`docs/tls.md`](../../docs/tls.md) — the TLS profile and the hybrid key exchange
-- [`docs/transport.md`](../../docs/transport.md) — the endpoint, connections, streams, datagrams, the TCP path and keep-alive
+- [`docs/transport.md`](../../docs/transport.md) — the endpoint, admission, connections, streams, datagrams, the public table and keep-alive

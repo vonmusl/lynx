@@ -43,7 +43,7 @@
 
 ## 🔗 Transport, TLS and QUIC
 
-🛰️ **Every lynx connection is QUIC whose handshake is mutual TLS 1.3**, with one cipher suite, one key-exchange group and one signature scheme. These are the documents that define what crosses the wire.
+🛰️ **Every lynx connection is QUIC whose handshake is mutual TLS 1.3**, with one preferred cipher suite, one key-exchange group and one signature scheme. These are the documents that define what crosses the wire.
 
 | ID | Document | Edition | Governs here | Access | File |
 |---|---|---|---|---|---|
@@ -54,8 +54,12 @@
 | `RFC-9000` | RFC 9000 — *QUIC: A UDP-Based Multiplexed and Secure Transport* | 2021 | Streams and their limits, connection IDs, idle timeout, stateless reset, address validation | free (IETF) | `RFC-9000.txt` |
 | `RFC-9001` | RFC 9001 — *Using TLS to Secure QUIC* | 2021 | TLS inside QUIC: what the handshake keys protect, and what keys from public values protect — the Initial and Retry packets —, the cipher exception of the constitution | free (IETF) | `RFC-9001.txt` |
 | `RFC-9221` | RFC 9221 — *An Unreliable Datagram Extension to QUIC* | 2022 | The datagrams that carry tunnelled packets, with no retransmission | free (IETF) | `RFC-9221.txt` |
-| `RFC-9308` | RFC 9308 — *Applicability of the QUIC Transport Protocol* | 2022 | The share of networks that block UDP, and why a connection can also run over TCP | free (IETF) | `RFC-9308.txt` |
+| `RFC-9308` | RFC 9308 — *Applicability of the QUIC Transport Protocol* | 2022 | The share of networks that block UDP, which relays answer | free (IETF) | `RFC-9308.txt` |
 | `RFC-8085` | RFC 8085 (BCP 145) — *UDP Usage Guidelines* | 2017 | Keep-alive pacing for NAT bindings | free (IETF) | `RFC-8085.txt` |
+| `RFC-6887` | RFC 6887 — *Port Control Protocol (PCP)* | 2013 | Asking the local router to map the endpoint's port, so that a node behind it can be dialed | free (IETF) | `RFC-6887.txt` |
+| `BEP-0005` | BitTorrent Enhancement Proposal 5 — *DHT Protocol* | 2008 | The Mainline distributed table a node publishes its addresses in and looks a peer's up | free (online: bittorrent.org) | `BEP-0005.html` |
+| `BEP-0044` | BitTorrent Enhancement Proposal 44 — *Storing arbitrary data in the DHT* | 2014 | The signed, mutable records the table holds under a public key | free (online: bittorrent.org) | `BEP-0044.html` |
+| `LIT-PKARR` | Pkarr — *Public-Key Addressable Resource Records*, project specification | site, read on 2026-11-30 | The record of a node's addresses, signed by its key, published in the table | free (online: pkarr.org) | — |
 
 ---
 
@@ -106,4 +110,4 @@
 | ID | Document | Edition | Governs here | Access | File |
 |---|---|---|---|---|---|
 | `LIT-YGGDRASIL` | Yggdrasil Network — project documentation and whitepaper: addresses derived from keys, the TUN interface | site, read on 2026-11-29 | The idea of an IPv6 address that names a key, and of a tunnel that carries it | free (online: yggdrasil-network.github.io) | — |
-| `LIT-IROH` | n0 — *iroh*, project documentation: dialing by key, direct connections first, relays as fallback | 1.0, 2026 | The idea of dialing a peer by its key and preferring the direct path | free (online: docs.iroh.computer) | — |
+| `LIT-IROH` | n0 — *iroh*, project documentation: dialing by key, direct connections first, relays as fallback | 1.0, 2026 | The transport every connection runs on: dialing by key, the direct path first, paths found through NAT, relays as the fallback | free (online: docs.iroh.computer) | — |
