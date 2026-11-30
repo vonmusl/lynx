@@ -260,4 +260,4 @@ pub fn validate(chain: &[Certificate], authority: &Certificate, depth: u8, valid
 }
 
 #[cfg(test)]
-mod tests;
+pub(crate) mod tests;
