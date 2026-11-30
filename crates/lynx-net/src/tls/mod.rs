@@ -21,7 +21,6 @@
 pub(crate) mod kx;
 
 use std::fmt;
-use std::net::{IpAddr, Ipv4Addr};
 use std::sync::{Arc, Mutex, PoisonError};
 
 use rustls::client::Resumption;
@@ -248,12 +247,34 @@ fn presented(end_entity: &CertificateDer<'_>, intermediates: &[CertificateDer<'_
         .collect()
 }
 
+/// The identifier a dialing end asks for, and where the handshake leaves the one the accepting end's
+/// key gave when it is another.
+#[derive(Clone, Debug)]
+pub(crate) struct Asked {
+    /// The identifier asked for.
+    pub(crate) id: NodeId,
+    /// The identifier the accepting end's key gave, when it was not the one asked for.
+    pub(crate) presented: Arc<Mutex<Option<NodeId>>>,
+}
+
+impl Asked {
+    /// Asking for `id`.
+    pub(crate) fn new(id: NodeId) -> Asked {
+        Asked { id, presented: Arc::new(Mutex::new(None)) }
+    }
+
+    /// The identifier the accepting end's key gave, when the handshake refused it for not being `id`.
+    pub(crate) fn mismatch(&self) -> Option<NodeId> {
+        *self.presented.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+}
+
 /// The check of the peer's certificate, by this end's lists.
 struct Verifier {
     /// The lists this end trusts.
     lists: Lists,
     /// The identifier the dialing end asked for, if it asked for one.
-    asked: Option<NodeId>,
+    asked: Option<Asked>,
 }
 
 impl Verifier {
@@ -263,8 +284,9 @@ impl Verifier {
     fn verify(&self, end_entity: &CertificateDer<'_>, intermediates: &[CertificateDer<'_>], side: Side) -> Result<(), TlsError> {
         let chain = presented(end_entity, intermediates)?;
         self.lists.fits(&chain).map_err(refusal)?;
-        match (side, self.asked) {
-            (Side::Accepting, Some(asked)) if chain[0].public_key().id() != asked => {
+        match (side, &self.asked) {
+            (Side::Accepting, Some(asked)) if chain[0].public_key().id() != asked.id => {
+                *asked.presented.lock().unwrap_or_else(PoisonError::into_inner) = Some(chain[0].public_key().id());
                 Err(TlsError::InvalidCertificate(CertificateError::NotValidForName))
             }
             _ => Ok(()),
@@ -376,7 +398,7 @@ pub(crate) fn client_config(
     credentials: &Credentials,
     lists: &Lists,
     alpn: &[u8],
-    asked: Option<NodeId>,
+    asked: Option<Asked>,
 ) -> Result<Arc<ClientConfig>, Error> {
     let refused = |error: TlsError| Error::Config { side: Side::Dialing, reason: error.to_string() };
     let mut config = ClientConfig::builder_with_provider(provider)
@@ -392,10 +414,12 @@ pub(crate) fn client_config(
     Ok(Arc::new(config))
 }
 
-/// The name a dialing end hands TLS: the unspecified address. It is never sent — the dialing end sends
-/// no server name — and checked by no one: no name a certificate declares decides anything.
+/// The name a dialing end hands TLS in the tests: the unspecified address. It is never sent — the
+/// dialing end sends no server name — and checked by no one: no name a certificate declares decides
+/// anything.
+#[cfg(test)]
 pub(crate) fn dial_name() -> ServerName<'static> {
-    ServerName::IpAddress(IpAddr::V4(Ipv4Addr::UNSPECIFIED).into())
+    ServerName::IpAddress(std::net::IpAddr::V4(std::net::Ipv4Addr::UNSPECIFIED).into())
 }
 
 #[cfg(test)]

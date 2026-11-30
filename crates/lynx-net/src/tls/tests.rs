@@ -81,7 +81,7 @@ fn handshake(client: Arc<ClientConfig>, server: Arc<ServerConfig>) -> Ended {
 
 /// A dialing end of `name` on `provider`, asking for `asked`.
 fn client(name: &str, provider: Arc<CryptoProvider>, asked: Option<NodeId>) -> Arc<ClientConfig> {
-    client_config(provider, &credentials(name), &lists(), ALPN, asked).unwrap()
+    client_config(provider, &credentials(name), &lists(), ALPN, asked.map(Asked::new)).unwrap()
 }
 
 /// An accepting end of `name` on `provider`.
