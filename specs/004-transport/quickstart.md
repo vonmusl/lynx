@@ -7,7 +7,8 @@ API are in [contracts/public-api.md](contracts/public-api.md), the bytes in
 ## Prerequisites
 
 - podman and mise; nothing else on the host.
-- The network, once, for the build image and the dependencies.
+- The network, once, for the build image, the dependencies and the patched transport's sources
+  (`scripts/patched.sh`, run by `tests/native.sh`).
 
 ## 1. Make a network's certificates, externally
 
@@ -37,10 +38,13 @@ Expected: all pass. The native suites prove, among others:
 | a counting generator sees every draw; a failing one fails the operation | 001 FR-001, FR-002 |
 | chains of each broken kind refused with their reason; host clock and fixed instant | 002 FR-001 to FR-006 |
 | a peer admitted into the first group it fits; a blocked anchor closes its peers' connections | 003 FR-001 to FR-003 |
-| two endpoints on loopback dial each other on one port each | 004 FR-001, FR-002 |
-| version agreed or the dial refused naming the peer's versions | 004 FR-008 |
-| messages whole and capped; datagrams whole or lost; the cap refused | 004 FR-010 to FR-012 |
-| UDP blocked: the connection opens over TCP and comes back to UDP | 004 FR-016 |
+| two endpoints on loopback dial each other by key, ChaCha20-Poly1305 the only suite | 004 FR-001, FR-002 |
+| a dial to one key answered by another fails; no ticket, no 0-RTT on a second connection | 004 FR-006, FR-007 |
+| a chain that fits no group, a leaf that is not the proven key, a blocked key: closed before the application | 004 FR-004 |
+| the newest common version agreed; disjoint versions refused in the handshake | 004 FR-005 |
+| messages whole and capped; datagrams whole or refused over the maximum | 004 FR-010 to FR-012 |
+| a dial over the connection cap refused before the handshake; a silent peer ends as silent | 004 FR-013, FR-014 |
+| a node known only by its key found on a loopback table and dialed | 004 FR-025, FR-026 |
 | the TOML example parses to the same configuration as the one built in code | 005 FR-004 |
 
 ## 3. See what the specification still asks for

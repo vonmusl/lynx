@@ -1,6 +1,6 @@
-# Contract: the public API of lynx-net
+# Contract: the public API of lynx-core
 
-The names an application uses. No type of quinn, rustls, webpki, sntrup761 or the curve crates
+The names an application uses. No type of iroh, its QUIC stack, the table crates, rustls, webpki, sntrup761 or the curve crates
 appears here (004 FR-020). Every fallible call returns its module's error type.
 
 ## `random`
@@ -66,23 +66,26 @@ pub enum Refused { NoGroup, Blocked { key: PublicKey } }
 
 ```rust
 pub struct Credentials; impl Credentials { pub fn new(chain: Vec<Certificate>, key: IdentityKey) -> Result<Credentials, Error>; }
+pub type Check = Arc<dyn Fn(&Peer) -> Result<(), u32> + Send + Sync>;   // the application's own judgement
 pub struct Endpoint;
 impl Endpoint {
-    pub fn bind(options: Options, credentials: Credentials, lists: Lists, random: Arc<dyn Random>) -> Result<Endpoint, Error>;
-    pub fn local(&self) -> SocketAddr;
-    // A peer is always dialed at an IP address AND a port (a SocketAddr), never an IP alone.
-    pub async fn dial(&self, remote: SocketAddr) -> Result<Connection, Error>;
-    pub async fn dial_id(&self, remote: SocketAddr, id: NodeId) -> Result<Connection, Error>;
-    pub async fn accept(&self) -> Option<Result<Connection, Error>>;
-    pub fn events(&self) -> Events;        // a subscription; a Stream with feature "stream"
-    pub fn close(&self);
+    pub async fn bind(options: Options, credentials: Credentials, lists: Lists, random: Arc<dyn Random>, check: Option<Check>) -> Result<Endpoint, Error>;
+    pub fn id(&self) -> NodeId;
+    pub fn locators(&self) -> Vec<SocketAddr>;           // every IP address and port it is reached at
+    // A peer is dialed by its key, at the IP addresses AND ports given (never an IP alone),
+    // or, with none given, at those the table finds.
+    pub async fn dial(&self, key: PublicKey, locators: &[SocketAddr]) -> Result<Connection, Error>;
+    pub async fn accept(&self) -> Option<Connection>;
+    pub fn events(&self) -> Events;                      // a subscription; a Stream with feature "stream"
+    pub async fn close(&self);
 }
 pub struct Connection;
 impl Connection {
     pub fn peer(&self) -> &Peer;
-    pub fn remote(&self) -> SocketAddr;
+    pub fn remote(&self) -> Option<SocketAddr>;
     pub fn version(&self) -> u16;
     pub fn rtt(&self) -> Option<Duration>;
+    pub fn groups(&self) -> Groups;
     pub async fn open(&self, tag: u8) -> Result<Stream, Error>;
     pub async fn accept(&self) -> Result<(u8, Stream), Error>;
     pub fn send_datagram(&self, packet: &[u8]) -> Result<(), Error>;
@@ -94,7 +97,7 @@ impl Connection {
 pub struct Peer;   // certificate(), authorities(), public_key(), id(), address(), group()
 pub struct Stream; // priority(i32), send(&[&[u8]]), receive() -> Option<Vec<u8>>, finish(), split()
 pub enum Ended { Silent, Closed { code: u32, by: Side }, Revoked(Refused), Failed(Error) }
-pub enum Event { Opened(Peer), Ended(NodeId, Ended), GroupChanged(NodeId, GroupName), Refused(SocketAddr), Unreachable(SocketAddr) }
+pub enum Event { Opened(Peer), Ended(NodeId, Ended), GroupChanged(NodeId, GroupName), Refused, NotAdmitted(PublicKey, Refusal) }
 ```
 
 ## `config`

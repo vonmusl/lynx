@@ -1,124 +1,112 @@
-# Research: The transfer layer of lynx-net
+# Research: the transfer layer on iroh
 
-Each decision records what was chosen, why, and what else was weighed. The maintainer's answers to the
-planning questionnaire are cited as Q-numbers.
+Each decision names what was chosen, why, and what else was weighed. The maintainer's answers to the
+design questionnaire are cited as Q1 to Q9 of this rework.
 
-## R1 — Workspace and edition
+## R1 — The transport: iroh 1.5.0
 
-- **Decision**: a Cargo workspace at the root, members under `crates/`; `lynx-net` first, `lynx-vpn`
-  with feature 002. Rust 1.97.0 (the build image's), edition 2024. `Cargo.lock` tracked.
-- **Rationale**: a library and an application with separate dependency sets (maintainer, Q10).
-- **Alternatives**: one package with a `bin` behind a feature — rejected by the maintainer.
+- **Decision**: iroh 1.5.0 with its QUIC stack noq 1.5, built `default-features = false` with
+  `tls-ring`, and `portmapper` behind lynx's own feature. Relays disabled (Q1); no local-network
+  discovery (Q2); no preset of iroh's operator.
+- **Rationale**: the maintainer chose iroh; it dials by key, finds paths, migrates them, and is
+  stable on its 1.x wire.
+- **Alternatives**: the quinn endpoint built first (a hand-made UDP + TCP carrier, keep-alive and
+  version negotiation, all of which iroh replaces).
 
-## R2 — The identifier
+## R2 — Two patches, applied to the crates.io release
 
-- **Decision**: `NodeId` = the first 15 bytes of `blake3::derive_key("lynx 2026-11-30 node identifier", key)`,
-  where `key` is the 32-byte Ed25519 public key.
-- **Rationale**: key-derivation mode separates lynx's identifiers from every other use of BLAKE3 on the
-  same key; 120 bits fill fd00::/8 exactly.
-- **Alternatives**: the plain hash of the key — no domain separation; hashing the SPKI — ties the name to
-  an encoding instead of the key.
+- **Decision**: `patches/iroh-1.5.0/` and `patches/iroh-relay-1.5.0/` hold the release's SHA-256 (the
+  `cksum` crates.io's index gives) and the patches; `scripts/patched.sh` downloads each `.crate` from
+  `static.crates.io`, refuses a checksum that differs, unpacks it into `.build/patched/<name>-<version>`
+  and applies the patches with `git apply`, refusing one that does not apply; the workspace's
+  `[patch.crates-io]` points `iroh` and `iroh-relay` at those folders. `tests/native.sh` runs the script
+  in its networked step, before `cargo fetch`.
+  - `0001-quic-initial-suite` (both crates): the Initial packets' suite is taken from the provider when
+    it offers AES-128-GCM, otherwise from ring's, through noq's `with_initial`; the provider can thus
+    offer ChaCha20-Poly1305 alone.
+  - `0002-session-resumption` (`iroh`): `Builder::session_resumption(false)` — no ticket kept or issued,
+    no early data sent or accepted.
+- **Rationale**: constitution Principle XI (amended): crates.io only, patches in the open; the
+  maintainer keeps the patches in lynx for now rather than upstream.
+- **Alternatives**: a git dependency on a fork (forbidden by Principle XI); vendoring the whole patched
+  sources (thousands of lines under review instead of two hundred); AES-128-GCM offered after
+  ChaCha20-Poly1305 (the deviation the patches close).
 
-## R3 — The address and the UUID
+## R3 — The narrowed provider
 
-- **Decision**: address = `0xfd ‖ id[0..15]`. UUID = id bits 0–47, version `1000`, id bits 48–59,
-  variant `10`, id bits 60–119, then `00` (001 FR-007, the table in 001's spec).
-- **Rationale**: both forms carry exactly the 120 bits; conversions are bit moves, lossless both ways.
-- **Alternatives**: spare bits right after the variant — equivalent; the chosen layout keeps the
-  identifier's bits contiguous after the variant.
+- **Decision**: one `rustls` provider per (generator, group number) pair, made once and kept, as
+  built: `TLS13_CHACHA20_POLY1305_SHA256` alone, the hybrid alone, Ed25519 alone in its verification
+  table, the application's generator as `secure_random`. iroh takes it with `Builder::crypto_provider`;
+  iroh's own verifiers check the raw public keys.
+- **Rationale**: FR-002, FR-018; the provider is the one place TLS draws its random bytes.
 
-## R4 — The hybrid's group number
+## R4 — Credentials and iroh's key
 
-- **Decision**: configurable `u16`, default `0xFE31` (private-use, RFC 8446 §4.2.7).
-- **Rationale**: no number is registered for sntrup761 + X25519; a registered number of another group
-  would mislabel the exchange (Q16, Q16b).
+- **Decision**: iroh's secret key is built from the identity key's 32-byte seed, and wiped with it.
+  `curve25519-dalek` 5 and `ed25519-dalek` 3, the versions iroh uses.
+- **Rationale**: one identity per node (FR-003); one version of each curve crate in the lock.
 
-## R5 — Validity of certificates
+## R5 — Admission in iroh's after-handshake hook
 
-- **Decision**: `ValidityCheck::HostClock` (default) validates at the host's current time;
-  `ValidityCheck::Fixed(instant)` validates at the instant the instance gives (Q14).
-- **Rationale**: standard behaviour by default, with a deterministic choice for hosts without a clock.
+- **Decision**: the hook runs on both ends. The dialing end opens the first bidirectional stream; each
+  end writes one admission message — its chain — and finishes its half; each reads the other's, bounded
+  by the message cap and the opening deadline, validates it, checks that the leaf's key is the key the
+  handshake proved (`remote_id`), and judges it against the lists and the application's check. A refusal
+  returns `Reject` with the refusal's code, and iroh closes the connection before `connect` or `accept`
+  returns it. The admitted peer is stored for the connection by its handle and taken when the
+  connection reaches lynx's code.
+- **Rationale**: FR-004; constitution Principle VI, "Admission comes before the application".
+- **Alternatives**: certificates in the handshake (iroh speaks raw public keys only).
 
-## R6 — Chain validation
+## R6 — The version in the ALPN
 
-- **Decision**: rustls-webpki's end-entity path building, with the group's authority as the only trust
-  anchor and the presented authorities as intermediates; Ed25519 as the only signature algorithm; the
-  depth checked on the path found; any extended key usage accepted, since declared usage decides
-  nothing (002 FR-007); a chain of more than four certificates refused before any signature.
-- **Rationale**: an audited validator, constrained to lynx's profile; the same construction the source
-  transfer layer used.
+- **Decision**: the accepting end lists `name/v` for each version it speaks, newest first; the
+  dialing end offers its versions newest first — the first as the dial's ALPN, the rest through
+  `ConnectOptions::with_additional_alpns`; the agreed version is read from `Connection::alpn`.
+- **Rationale**: FR-005 (Q5); TLS refuses a disjoint offer before any stream.
 
-## R7 — Defaults (Q17, and "good recommended defaults whenever possible")
+## R7 — Limits
 
-| Option | Default |
-|---|---|
-| listen address | `[::]:7523` (UDP and TCP; port chosen by the maintainer, IANA-unassigned) |
-| application protocol (ALPN) | `lynx` |
-| versions | `[1]` |
-| key-exchange group number | `0xFE31` |
-| validity check | host clock |
-| message cap | 4 MiB |
-| opening deadline (handshake, checks, negotiation) | 10 s |
-| idle timeout | 30 s |
-| connections | 64 |
-| streams per connection | 16 |
-| windows | 1 MiB per connection, 256 KiB per stream |
-| keep-alive | adaptive, 25 s → 15 s (004 FR-015) |
-| TCP fallback wait | 1 s |
-| UDP probe while on TCP | 60 s |
-| datagrams held unread | 1 MiB |
+- **Decision**: lynx accepts each `Incoming` itself: over the connection cap — open plus opening, dials
+  included — it is refused (`Incoming::refuse`) before the handshake and the event published; otherwise
+  it is accepted with lynx's server configuration (`accept_with`): QUIC's stream cap at the
+  application's plus one for admission, the idle timeout, the datagram receive buffer, and no
+  address-validation token (`ValidationTokenConfig::sent(0)`); no Retry is ever asked. The opening
+  deadline bounds handshake and admission together.
+- **Rationale**: FR-010, FR-012, FR-013, FR-014, FR-018.
 
-Required, with no default: the identity key, its chain, the whitelist.
+## R8 — Keep-alive
 
-**The port is a default, not a rule** (maintainer): every endpoint's listen address and every peer's
-address an application dials override it, so any port can serve as a convention. The documentation
-recommends that each project built on lynx — or each lynx-vpn node — pick a random port as its own
-convention, rather than rely on 7523.
+- **Decision**: the instance's interval (15 s by default) as QUIC's keep-alive, for the connection
+  and for every path; none when the instance turns it off.
+- **Rationale**: FR-015 (Q5 of the rework).
 
-## R8 — Randomness
+## R9 — The Mainline table
 
-- **Decision**: `trait Random: Send + Sync { fn fill(&self, dest: &mut [u8]) -> Result<(), RandomError>; }`,
-  handed to the endpoint as `Arc<dyn Random>`. `OsRandom` (feature `os-random`) wraps `getrandom`. The
-  trait feeds rustls's `SecureRandom`, the kx seeds and X25519 keys, quinn's endpoint seed, connection
-  IDs, reset and token keys, and keep-alive jitter.
-- **Rationale**: the application chooses its generator (maintainer); every draw goes through one door.
+- **Decision**: `iroh-mainline-address-lookup`, behind lynx's feature `table` (on by default), added to
+  the endpoint when the instance enables the table: publishing the endpoint's IP addresses and ports
+  only, looking up a key dialed with no address. Its entry nodes are the table's customary ones, or
+  those the configuration names; tests name a table of three nodes run on loopback
+  (`n0_mainline::Testnet`).
+- **Rationale**: FR-025, FR-026 (Q4); the table is the public distributed table of Principle VIII.
+- **Note**: the crate's own smoke test is marked flaky; a loopback table needs a few seconds to settle,
+  hence SC-002's 30 s.
 
-## R9 — Identity key input
+## R10 — Port mapping
 
-- **Decision**: PKCS #8 v1 and v2 for Ed25519 (the forms openssl writes), in DER or PEM, read by their
-  fixed structure; or the bare 32-byte seed. The key becomes an `ed25519-dalek` signing key, wrapped as a
-  rustls signer, zeroized on drop.
-- **Rationale**: no ASN.1 dependency for one fixed structure; openssl's output is accepted as is.
+- **Decision**: iroh's port mapper (`portmapper` feature of iroh) behind lynx's feature `portmapper`,
+  on by default; turned off per instance with `PortmapperConfig::Disabled`.
+- **Rationale**: FR-027 (Q3).
 
-## R10 — Wire formats
+## R11 — What the application sees
 
-- **Decision**: keep the source transfer layer's formats — version negotiation, stream tag, message
-  framing, TCP path framing — as written in [contracts/wire.md](contracts/wire.md).
-- **Rationale**: they are tested; nothing in lynx's decisions changes them.
+- **Decision**: the public API keeps its shape — `Endpoint`, `Connection`, `Peer`, `Stream`,
+  `Sender`, `Receiver`, `Events`, `Event`, `Ended`, `Groups`, `Error` — with dials by `PublicKey`
+  and `Locator`s; no iroh, noq, rustls or table type is named in a public signature.
+- **Rationale**: FR-020; Principle IX.
 
-## R11 — Datagrams
+## R12 — Dependencies and the lock
 
-- **Decision**: enable QUIC datagrams once the version is agreed; expose `send_datagram`,
-  `read_datagram` and `max_datagram_size`; bound the receive buffer (R7).
-- **Rationale**: the tunnel of feature 002 carries packets without retransmission (004 FR-012).
-
-## R12 — Certificates for tests and operators
-
-- **Decision**: `scripts/certs.sh` (POSIX sh, openssl): `root`, `anchor`, `leaf` and `inspect`
-  subcommands, Ed25519 throughout, writing PEM files at the paths it is given and never overwriting one.
-  `tests/native.sh` runs it in the build image to make the test chains — good ones and each broken
-  variant — into `.build/test/certs`, and points the tests at them with `LYNX_TEST_CERTS` (Q19).
-- **Rationale**: certificates are external (constitution, Principle V); one script serves operators and
-  tests.
-
-## R13 — Feature flags
-
-- **Decision**: `default = ["os-random", "toml", "stream"]`; each optional dependency behind its own
-  flag (Q20).
-
-## R14 — What is not ported
-
-The Unix and TCP stream sockets and the blocking half; links; the device's built-in identity, sealed
-anchors and every build-secret mechanism; issuance of certificates; the signed blacklist entries, the
-authorship envelope and their order (replaced by plain lists, Q15); literal obfuscation and the custom
-derives; the overlay above the transport.
+- **Decision**: the closed list of the plan; the ceiling raised to the lock's new count, measured
+  when the lock is written.
+- **Rationale**: Q8.

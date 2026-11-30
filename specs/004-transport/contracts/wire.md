@@ -1,38 +1,44 @@
 # Contract: what lynx puts on the wire
 
 Every format here is part of the protocol: two nodes that disagree on a byte of it cannot talk. A
-change to one is a new protocol version (004 FR-008).
+change to one is a new protocol version (004 FR-005).
 
 ## The connection
 
 | Element | Value |
 |---|---|
-| Transport | QUIC version 1 over UDP, or the same packets over TCP (below) |
-| Default port | 7523, UDP and TCP |
-| TLS | 1.3 only, mutual authentication, no resumption, no early data, no server name |
-| Cipher suite | `TLS_CHACHA20_POLY1305_SHA256` only |
+| Transport | iroh's protocol: QUIC version 1 over UDP |
+| Default port | 7523 |
+| TLS | 1.3 only, mutual, raw public keys (RFC 7250), Ed25519; no resumption, no ticket, no early data, no server name |
+| Cipher suite | `TLS_CHACHA20_POLY1305_SHA256` only; AES-128-GCM protects the Initial packets alone (RFC 9001 §5.2) |
 | Key exchange | sntrup761 + X25519 hybrid, group number configurable, `0xFE31` by default |
 | Client key share | sntrup761 public key (1158 bytes) ‖ X25519 public key (32 bytes) = 1190 bytes |
 | Server key share | sntrup761 ciphertext (1039 bytes) ‖ X25519 public key (32 bytes) = 1071 bytes |
 | Shared secret | sntrup761 secret (32 bytes) ‖ X25519 secret (32 bytes), into TLS 1.3's key schedule |
-| Signatures | Ed25519 only |
-| ALPN | configurable, `lynx` by default; one fixed name per use |
-| QUIC fixed bit | always set, never greased; a UDP datagram with it clear is not QUIC |
+| ALPN | `<name>/<version>`, the name configurable (`lynx` by default), the version in decimal; the dialing end offers up to 16, newest first |
 | Retry, address-validation tokens | never sent |
 
-## Version negotiation (internal stream, after both ends are proven)
+## Admission (the first bidirectional stream, right after the handshake)
 
-The dialing end opens the internal stream and sends an **offer**; the accepting end answers with a
-**choice** or a **refusal**. Versions are 2 bytes, network order. Any other message closes the
-connection.
+The dialing end opens the stream. Each end writes one **admission** message and finishes its half;
+each reads the other's within the opening deadline.
 
-| Message | Bytes |
+| Element | Bytes |
 |---|---|
-| Offer | `0x05` · count (1 byte, 1–16) · versions, newest first |
-| Choice | `0x06` · the chosen version |
-| Refusal | `0x15` · count (1 byte) · the versions the accepting end speaks |
+| Admission | `0x01` · count (1 byte, 1–4) · each certificate: length (4 bytes, network order) · its DER, leaf first |
 
-The internal stream stays open for the connection's life.
+The whole message is bounded by the message cap. A refused peer's connection is closed with the
+refusal's code:
+
+| Code | Refusal |
+|---|---|
+| `0x4C01` | the chain fits no group |
+| `0x4C02` | a key on the path is on the blacklist |
+| `0x4C03` | the leaf's key is not the key the handshake proved |
+| `0x4C04` | the application's check refused the peer (its own code travels as the reason) |
+| `0x4C05` | the admission message is malformed or too large |
+| `0x4C06` | the admission did not arrive within the opening deadline |
+| `0x4C07` | the peer was blocked while connected |
 
 ## Streams
 
@@ -45,15 +51,10 @@ A length above the receiver's cap ends the connection.
 
 ## Datagrams
 
-QUIC datagrams (RFC 9221), sent only after the version is agreed. One datagram is one unit for the
-application: lynx adds no header.
+QUIC datagrams (RFC 9221), sent only once the connection is admitted. One datagram is one unit for
+the application: lynx adds no header.
 
-## The TCP path
+## The public table
 
-| Element | Bytes |
-|---|---|
-| Opening (dialing end only) | its own UDP port (2 bytes, network order) |
-| Each packet | length (2 bytes, network order) · the QUIC packet, 21–1472 bytes, fixed bit set |
-
-No cipher of the path: the packets are already QUIC's. A TCP connection that brings no packet within
-the opening deadline, a length outside 21–1472, or a packet with its fixed bit clear, is closed.
+iroh's record format: a DNS packet signed by the node's Ed25519 key, stored as a BEP 44 mutable item
+under that key, holding the node's IP addresses and ports and nothing else.

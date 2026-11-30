@@ -1,4 +1,4 @@
-# Data Model: The transfer layer of lynx-net
+# Data Model: The transfer layer of lynx-core
 
 ## Identity (001)
 
@@ -35,27 +35,33 @@
 
 | Entity | Fields | Rules |
 |---|---|---|
-| `Credentials` | chain (leaf first), `IdentityKey` | the key matches the leaf |
-| `Endpoint` | local address, credentials, lists, options, random | one port, UDP + TCP; dials and accepts |
-| `Connection` | proven `Peer`, remote address, version, group | streams, datagrams, `close(code)`, `closed() -> Ended` |
-| `Peer` | certificate, presented authorities, `PublicKey`, `NodeId`, group | identity only from the handshake |
+| `Credentials` | chain (leaf first), `IdentityKey` | the key matches the leaf; iroh's key is built from the same seed |
+| `Locator` | `SocketAddr` | an IP address and a port, always both |
+| `Endpoint` | options, credentials, lists, random, check | one UDP port; dials by `PublicKey` at locators or through the table; accepts |
+| `Connection` | admitted `Peer`, version, locator | tagged streams, datagrams, `close(code)`, `closed() -> Ended` |
+| `Peer` | certificate, presented authorities, `PublicKey`, `NodeId`, group | identity only from the handshake; authority only from the chain |
 | `Stream`, `Sender`, `Receiver` | tag `u8`, priority `i32` | whole messages, length-prefixed, capped |
 | `Ended` | `Silent` \| `Closed { code, by }` \| `Revoked(Refused)` \| `Failed(Error)` | how a connection ended |
-| `Event` | `Opened` \| `Ended` \| `GroupChanged` \| `Refused` \| `Unreachable` | published as they happen |
-| `KeepAlive` | per-path interval, ≤ 128 paths | 25 s start, 15 s floor, −5 s / +1 s per 10 min, 80–100% jitter |
+| `Event` | `Opened` \| `Ended` \| `GroupChanged` \| `Refused` \| `NotAdmitted` | published as they happen |
+| `Refusal` | `NoGroup` \| `Blocked` \| `LeafNotProven` \| `Check` \| `Garbled` \| `Late` | why admission refused a peer; each has its close code |
 
 ## Configuration (005)
 
 | Entity | Fields | Rules |
 |---|---|---|
-| `Options` | listen, alpn, versions, group, validity, limits, deadlines, windows, intervals | every field defaulted (research R7) |
+| `Options` | listen, alpn, versions, group, validity, limits, windows, opening, idle, keep-alive, table, port mapping | every field defaulted (contracts/config.md) |
+| `KeepAlive` | `Every(Duration)` \| `Off` | 15 s by default |
+| `Table` | enabled, entry nodes | on by default; no entry node named means the table's customary ones |
 | `Config` | `Options`, credentials (PEM), whitelist (PEM authorities, depth, name), blacklist (keys) | validated whole; secrets zeroized |
 
 ### State of a connection
 
 ```text
-dial/accept → handshake (whitelist fit, dialed id) → proven → blacklist + application check
-            → version negotiation → open ── (streams, datagrams) ──→ ended
+dial(key, locators | table) / accept (under the cap, else refused)
+  → handshake: raw public keys, the dialed key checked, the version taken from the ALPN
+  → admission (iroh's after-handshake hook): chains exchanged on the first stream,
+    validated, leaf key = proven key, whitelist, blacklist, application check
+  → open ── (streams, datagrams) ──→ ended
 open ──(lists change: no longer admitted)──→ ended: Revoked
 open ──(idle timeout)──→ ended: Silent
 open ──(close by either end)──→ ended: Closed

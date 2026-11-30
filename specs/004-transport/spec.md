@@ -265,7 +265,7 @@ timeout and see the connection end as silent.
 - **SC-001**: Two endpoints on loopback open a connection, proven and admitted, in under 100 ms on a
   small host.
 - **SC-002**: A node known only by its key, on a table run on loopback, is dialed and connected within
-  5 s of being published.
+  30 s of being published.
 - **SC-003**: A connection over the cap, a chain that fits no group, a message over the cap and a
   silent peer are each handled as this specification says in 100% of the tests.
 
@@ -313,7 +313,7 @@ timeout and see the connection end as silent.
 - **Reason**: the transport's release takes the Initial cipher only from the negotiable suites, and always issues tickets and accepts early data when it accepts a connection
 - **Goal**: ChaCha20-Poly1305 alone on every connection, and a full handshake every time
 - **How it reaches the goal**: the patches are applied to the release's sources before every build, and the build refuses a source whose checksum differs or a patch that does not apply
-- **Safeguard**: each patch is a few dozen lines with its own tests, run with the transport's; the migration path is the transport carrying equivalent changes, after which the patches are dropped
+- **Safeguard**: each patch is a few dozen lines; lynx's own tests show both effects on every run — a connection whose only suite is ChaCha20-Poly1305, and no second connection able to resume —; the migration path is the transport carrying equivalent changes, after which the patches are dropped
 
 ### AD-06 — The transport's own random values and keys
 
