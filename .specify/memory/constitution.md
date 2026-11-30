@@ -1,0 +1,389 @@
+# lynx Constitution
+
+The principles below are constraints lynx imposes on itself. Every specification, every plan and
+every line of code is checked against them; where a document in `docs/`, a code comment or a local
+rule says something else, what is written here prevails.
+
+Standards and references are cited by their identifier in [`specs/standards.md`](../../specs/standards.md).
+
+## Core Principles
+
+### I. Transfer Only
+
+lynx is a **transfer layer**: it proves who a peer is, admits or refuses it, carries bytes and
+packets between peers under one end-to-end cipher, and presents the peer's identity as an IPv6
+address. It does nothing else.
+
+- **lynx persists nothing.** The library writes no file, keeps no key store, seals nothing at rest
+  and reads no configuration from the environment. Where state and secrets live, whether they are
+  encrypted at rest, and how configuration arrives — a file, an encrypted store, a request at run
+  time — are the application's decisions.
+- **Configuration is typed.** lynx defines its configuration as structures and receives them filled
+  in. It offers a parser from TOML into those structures, as the suggested format for configuration
+  kept in files; an application is free to build the structures any other way.
+- **lynx generates no certificate and no key pair for an identity.** It validates a presented chain
+  against a root, under the profile it predefines. Roots, anchors, leaves and the keys under them are
+  made **externally** (Principle V).
+- An application built on lynx — `lynx-vpn` in this repository among them — may read files, keep
+  state and offer tooling; those are its own, and never reach into the library.
+
+**Why:** a transfer layer that also stores, configures and issues grows three more attack surfaces
+and forces one answer on every application. Each application knows best how to keep its secrets.
+
+### II. Fail Closed
+
+Facing an ambiguity, the most restrictive default applies. A value that could not be read NEVER
+becomes a default value. A peer that does not prove who it is exchanges no byte of application data.
+A configuration that does not validate is refused whole, saying what is wrong; it is never completed
+with a guess.
+
+**Why:** the silent error is the most expensive one. A value invented in one place becomes a wrong
+decision in another.
+
+### III. Bernstein Cryptography, Always the Strongest
+
+lynx uses **Daniel J. Bernstein's primitives** and the strongest construction available, always.
+The list is closed:
+
+| For what | Primitive | Reference |
+|---|---|---|
+| Authenticated cipher on every connection | ChaCha20-Poly1305, the only TLS 1.3 suite accepted | [RFC-8439] · [RFC-8446] · [DJB-CHACHA] · [DJB-POLY1305] |
+| Key exchange on every connection | sntrup761 + X25519, hybrid — post-quantum and classical together | [NTRU-PRIME] · [SNTRUP-SSH] · [DJB-CURVE25519] · [RFC-7748] |
+| Signatures, certificates and signed list entries | Ed25519 | [DJB-ED25519] · [RFC-8032] |
+| Hashing, key derivation, keyed hashing, identifiers | BLAKE3, whose compression is ChaCha's quarter round | [BLAKE3] |
+| Random bytes | the generator the application supplies through lynx's randomness interface — the operating system's by default | [RFC-4086] |
+
+- **Bernstein first.** Where there is a choice, a Bernstein primitive wins over one designed by
+  **NIST** or the **NSA**: the public record supports that trust — a generator designed by the NSA
+  and standardized by NIST carried a back door ([LIT-DUAL-EC]), and NIST's curves grow from seeds
+  never explained ([LIT-SAFECURVES]). A NIST document is cited for practice, never to choose an
+  algorithm.
+- **Always the strongest.** Between two constructions, the stronger wins, even when it costs a
+  dependency or some performance. There is no weaker suite "for compatibility": no AES, no RSA, no
+  NIST curve in a key exchange, no TLS before 1.3.
+- **What a protocol fixes is accepted, and only that.** The hash a reused protocol fixes is accepted
+  as part of it: SHA-256 in the key schedule of the TLS 1.3 ChaCha20-Poly1305 suite ([RFC-8446]) and
+  in certificate key identifiers ([RFC-7093]); and QUIC's Initial and Retry packets, protected with
+  AES-128-GCM under keys derived from public values ([RFC-9001] §5.2, §5.8), which carry only what
+  the TLS handshake already sends without secrecy.
+- **Any other exception is written.** A primitive outside the list enters only where an outside
+  party demands it and there is no alternative, or by the maintainer's decision; each is an entry in
+  the *Accepted Deviations* of the specification that uses it.
+- **One cipher on traffic.** Traffic between two peers carries only the end-to-end cipher between
+  them. A hop of the path — a relay — uses its own mutual TLS only to admit whoever arrives and take
+  the request; what passes it afterwards goes through untouched: the hop does not decrypt, check or
+  encrypt it again. The one exception is an outer layer that hides traffic from a proxy that opens
+  TLS, when the network refuses QUIC, written in the specification that adds it.
+- **One place per primitive.** Each primitive lives in one module of `lynx-net`; replacing it is a
+  change to that place ([ETSI-303-645] §5.5-3).
+
+**Why:** the cryptography is what separates a peer's traffic from whoever should not have it. It is
+chosen by trust in the design and the origin, not by what is most common.
+
+### IV. Audited First
+
+Every cryptographic implementation prefers one with a **public security audit**. An implementation
+without one enters only by the maintainer's explicit decision, and is recorded as an entry in the
+*Accepted Deviations* of the specification that uses it, naming the component, what is unaudited,
+the safeguard, and the migration path to an audited implementation.
+
+- No agent and no contributor adds or replaces a cryptographic implementation, a TLS stack or a QUIC
+  stack without asking the maintainer first, with its audit status.
+- A pinned version of a cryptographic crate changes only by the maintainer's decision, with the
+  reason.
+- The move to an audited backend is a decision the maintainer takes on its own schedule; until then
+  the accepted deviations stand, each one written.
+
+**Why:** cryptography that has not been reviewed by someone other than its authors has failed
+nobody's scrutiny yet. Saying so, component by component, is the honest substitute for an audit.
+
+### V. Independent Authorities, One Key per Purpose
+
+- **Certificates are made externally.** A network's root, the anchors and leaves beneath it and the
+  keys under them are made **externally**, by whatever tool the operator chooses — so that their origin
+  does not depend on lynx's code being right — and kept by the operator. lynx never generates a root,
+  an anchor, a leaf or the key of an identity; it only validates a chain under its predefined profile.
+  This repository's own tooling and tests make them with openssl; an implementor is free to use any
+  tool that produces the profile lynx validates.
+- **The root's key never enters lynx.** lynx holds only the root's certificate, the point every chain
+  it validates ends at. A chain is validated against that root and no other: the operating system's
+  certificate store is never consulted.
+- **Anchors by use.** Below a root, authority is delegated through anchors, each marked with its use
+  and valid only for it; a use accepts only what its anchor issued, and a whitelist group names the
+  authority it trusts and the depth below it ([RFC-5280]).
+- **One key per purpose.** A key serves one purpose only ([NIST-800-57] §5.2): a node's key proves
+  the node and nothing else; the key that signs a list entry signs list entries and nothing else.
+- **Keys in memory are wiped.** Every secret lynx holds is zeroed in memory when it ceases to exist.
+- **What lynx cannot protect is said.** A key the application hands lynx is exactly as safe as the
+  application keeps it; lynx states this, and never pretends to protect what it does not hold.
+
+**Why:** a root made outside lynx is not weakened by a bug in lynx. One key per purpose limits the
+damage of a leak to one purpose.
+
+### VI. Every Wire Encrypted and Mutually Authenticated
+
+Every connection is **QUIC whose handshake is mutual TLS 1.3**: both ends present an Ed25519 chain,
+and each validates the other's against its root and its whitelist; the suite is ChaCha20-Poly1305
+and the key exchange is sntrup761 + X25519 ([RFC-8446] §4.2.7, §4.3.2). Every use names its
+application protocol, no session is resumed, no early data is sent, and no server name travels in
+the clear.
+
+- **Authentication is mutual TLS's, and only its.** Who the other end is, whether it is who it claims
+  to be and what it may do are decided by the identity the handshake proved; no protocol running on
+  top carries an identity, proof or signature of its own about the sender. There is no clear path and
+  no "debug mode" that opens one.
+- **Everything is bounded.** A message has a maximum size, the handshake and silence have deadlines,
+  the opening of a connection has a deadline, and the number of connections is capped; what exceeds a
+  bound ends the connection ([NIST-800-53] SC-5).
+- **Every input is validated before it is read.** A peer's bytes — even an authenticated peer's —
+  are decoded with bounds, whole, and refused when they do not form a value of the expected type
+  ([ETSI-303-645] §5.13-1B, [NIST-800-53] SI-10).
+- **Every connection states its protocol version** once authenticated, and an unknown version is
+  refused before any message.
+- **A hop admits, the ends encrypt** (Principle III, *One cipher on traffic*).
+
+**Why:** no network is trusted. Authenticating both ends and bounding everything is what stops a peer
+from exhausting another or posing as it.
+
+### VII. The Address Is the Key
+
+A node's identity is its public key. Its **identifier** is 120 bits derived from that key with
+BLAKE3; its **IPv6 address** is the Unique Local prefix `fd00::/8` followed by those 120 bits
+([RFC-4193]); its **UUID** is a version 8 UUID carrying the same 120 bits ([RFC-9562]). The three
+forms convert into one another without loss ([LIT-YGGDRASIL]).
+
+- An address is a name, never a proof: it is checked against the key the handshake proved, on every
+  connection, and every tunnelled packet's source address must be its sender's proven address.
+- A peer is dialed by its identifier, as by its address ([LIT-IROH]).
+
+**Why:** when the address is derived from the key, no registry assigns addresses and nobody can take
+another's address without its key.
+
+### VIII. P2P First
+
+A direct path between two peers is always preferred. A relay carries traffic only when no direct
+path can be opened, and then carries only the end-to-end cipher (Principle III). Discovery is a hint:
+it can lead to a connection, never stand in for the proof the handshake gives.
+
+**Why:** a direct path is the fastest, the cheapest and the one with the fewest parties in it.
+
+### IX. An Opaque Library, a Typed Protocol
+
+- **`lynx-net` is the library; applications build on it.** Every third-party crate whose use is
+  complex — the QUIC stack, the TLS stack, the post-quantum and curve implementations, the chain
+  validator — is wrapped inside one module of `lynx-net`, and no public signature exposes it:
+  replacing it is a change inside `lynx-net` alone.
+- **Every message on the wire is a value of a type declared in `lynx-net`**, with its version; no
+  message is assembled by hand.
+- **Configuration is a set of types `lynx-net` declares** (Principle I).
+
+**Why:** the machinery behind a transfer changes; whoever uses it should not have to change with it.
+One typed protocol in one place keeps two ends from disagreeing on what a byte means.
+
+### X. Explicit Errors
+
+Every error of lynx is a variant of its module's error type, and says **what operation failed, on
+what, why, and the limit or value involved** — the cause always travels with it, as its source. An
+application may add context to lynx's errors without losing them. An error reaches only the
+application or an authenticated peer, never an unauthenticated one ([NIST-800-53] SI-11).
+
+**Why:** a vague message such as "connection failed" costs a day; one that says "message of 4 194 330
+bytes over the limit of 4 194 304 from peer fd12:…" costs nothing.
+
+### XI. Distrust of Packages
+
+lynx is its own code on established open-source dependencies. **Every package from a package manager
+is received with distrust** ([NIST-800-218] PW.4.1): the list of direct dependencies is closed, the
+number of locked packages has a ceiling, and lowering that number is a security goal. **Three reasons
+admit a dependency, and only these: performance, reliability and simplicity** — a significant gain,
+justified in writing, over what our own code would do. The same yardstick decides what leaves. No
+dependency comes from a git URL or a registry other than crates.io.
+
+**Why:** hundreds of third-party packages cannot be audited by anyone. Each one fewer is attack
+surface fewer.
+
+### XII. The Standards Are Complied With
+
+lynx is anchored in standards and complies with them. Each clause that governs a domain is checked
+against the code: it complies, and the requirement says `[implemented]` with its **Standard** line;
+it departs, and the code is corrected or the requirement stays `[pending]`. A departure from a
+standard is never accepted by whoever writes the specification or the code: it goes to the
+maintainer with the evidence, and only what the maintainer accepts enters *Accepted Deviations*,
+with concept, reason, goal, means and safeguard.
+
+**Why:** a standard is other people's experience, written. Ignoring it without deciding repeats the
+mistakes it records.
+
+### XIII. Event-Driven, Publish and Subscribe First
+
+lynx is designed **event-driven**, with a preference for **publish and subscribe** wherever it
+applies. A change — a peer connected, a path changed, a peer revoked, a packet arrived — is published
+when it happens; whoever needs it subscribes, and every state an application reads is offered as a
+subscription that delivers the whole picture first and then each change. A timer stays only where no
+event exists — keeping a path alive, expiring what aged, retrying — and never to ask periodically
+what an event would say. Blocking work never runs on the asynchronous executor.
+
+**Why:** a system that polls spends work when nothing changed and arrives late when something did;
+one that reacts to the event works at the moment, and only then.
+
+## Hard Rules
+
+They admit no exception, and every plan is checked against each one.
+
+1. **Only the primitives of Principle III.** Any other is an exception accepted by the maintainer
+   and written in *Accepted Deviations*.
+2. **No cryptographic implementation without a public audit enters without the maintainer's
+   decision** (Principle IV), and none is replaced without asking.
+3. **lynx persists nothing and generates no identity** (Principles I and V): no file written by
+   `lynx-net`, no key pair or certificate made by it.
+4. **Every input from outside has a bound.** Length, message size, connection, handshake and silence
+   deadlines, number of connections: none is unbounded.
+5. **No private function calls a public function of the same module.** The public interface is a
+   thin layer over the private logic, and the private logic does not depend on it.
+6. **A function appears after everything it calls.** A file reads top to bottom, from the simple
+   pieces to those that assemble them; it is not grouped by visibility nor with divider comments.
+7. **Shared state changes through one function.** Every path that produces a new value converges on
+   a single point that stores it; finding a value and storing it are separate functions.
+8. **Loop state lives in the loop.** Counters, rate-limit stamps and the like are local variables
+   of the loop, passed by reference, not global statics.
+9. **Every function has a `///` comment stating its intent** — the problem it solves, how it relates
+   to its neighbours, and the reason for a choice that is not obvious. A comment that describes
+   behaviour that no longer exists is fixed in the same change.
+10. **English everywhere.** Code, comments, logs, every text a person reads, and all documentation —
+    specifications included — are English.
+11. **No Python, except Spec Kit's.** Scripts are POSIX `sh`/`awk`, with no ShellCheck warning at any
+    severity; a `disable=` carries its reason on the same line. Running Spec Kit, and writing and
+    versioning Python that serves it, is allowed; no other Python.
+12. **Tests use throwaway keys and roots, in a container with no route out.**
+13. **A security problem is fixed now, on the branch at hand.** It never stays `[pending]` nor moves
+    to a later branch; only the maintainer says one waits.
+14. **A branch is cut from `master`, and only the maintainer merges**, with a merge commit. Nothing is
+    pushed directly to `master`, and no branch is deleted.
+15. **A standard's text never enters the repository.** It is read from `LYNX_STANDARDS_DIR`. Only a
+    reference in `specs/standards.md` is cited, and a clause not checked against the full text carries
+    the mark `(clause not verified)`.
+16. **The specification is alive and has no past.** Each domain's specification says what the system
+    does and must do now, in the present tense, edited in place. The past belongs to git.
+17. **Specification deviations come first.** The list in `specs/deviations.md` MUST be empty before
+    any new feature and before any specification is extended. The whole rule is in the Development
+    Workflow, below.
+18. **Specifications are the *what*; documents are the *how* and the *why*.** Everything fundamental
+    is in `specs/`, in full. No requirement sends its reader to a document to learn what is required.
+    Where the two disagree, the specification prevails, and the document is corrected in the same
+    change.
+19. **All development is specification-driven, with Spec Kit — and only so.** No change starts in the
+    code, not even a one-line one: it starts in the specification and runs one of the paths of the
+    Development Workflow.
+20. **Development does not depend on an agent, and no agent advertises itself.** The repository keeps
+    nothing that belongs to one agent, nor what Spec Kit generates for it; that exists only in the
+    environment of whoever uses it. No tracked file, commit or PR description carries an agent's
+    advertisement line; an agent ends its commits with its own `Co-Authored-By:` trailer, and nothing
+    more.
+21. **One cipher on traffic** (Principle III).
+22. **No container image holds a downloaded dependency or build output.** lynx has **one build
+    image** (`image/Containerfile`), with a pinned Rust; builds run in a container of it, with the
+    downloads and the build output mounted from a folder of the repository that git ignores — never a
+    named volume. Every image pulled from a registry names its registry and a version.
+23. **Every build is incremental, in a container as on the host.** A build with nothing changed ends in
+    seconds, and a change rebuilds only what depends on it.
+
+## Development Workflow
+
+### Only through specification, and only through Spec Kit
+
+lynx is developed **only** through Spec-Driven Development (SDD), with
+[Spec Kit](https://github.com/github/spec-kit) (Rule 19). It is the most recommended path and the one
+that gives the best results: what is asked for is written before it is built, what was built is
+checked against what was asked, and nothing the system does is left unwritten.
+
+- **It is said, every time.** Every agent given a request for work says, before starting, that lynx
+  is developed only through SDD with Spec Kit, and which of the paths below the request takes.
+- **A request that goes around it gets a warning before anything else.** Code before the
+  specification, a feature with no requirement, a change of behaviour that leaves the specification
+  for later, work done outside Spec Kit's commands: the agent warns that **the repository clearly
+  documents that this is not done**; that doing it **may create untracked specification deviations**;
+  and that **SDD is the most recommended path and gives the best results**. It then offers the Spec
+  Kit path that serves the request.
+- **The environment is prepared before the work.** A fresh checkout has no Spec Kit. An agent that
+  does not find Spec Kit's commands prepares the checkout for itself — `mise run agent-setup --
+  <agent>` — before anything else; if it cannot, it says so and stops.
+
+**All development starts by reading.** Before any change, **this constitution, in full**, is read,
+then the **specification of the domain the code belongs to**; when the change touches more than one
+domain, each one's.
+
+**No commit leaves the specification and the code disagreeing without it being written.** Whoever
+changes behaviour changes the specification in the same change.
+
+### Specification deviations come first
+
+A **specification deviation** is a requirement the specification demands and the code does not meet.
+It is written in two places that move together: the requirement carries the `[pending]` state in its
+domain's specification, and gets a row in [`specs/deviations.md`](../../specs/deviations.md) — **one
+deviation per row**, with what the specification requires and what the code does today. (Not to be
+confused with a *standards deviation*, Principle XII.)
+
+- **The deviation list MUST be empty before any new feature** — and before any extension or update
+  of a specification. The code first catches up with what is already written.
+- **A deviation closes in one of two ways, and only these.** Either the code is fixed until it meets
+  the requirement; or the maintainer changes the requirement that deviates — and the code is brought to
+  meet the new text **immediately, in the same task and on the same branch**.
+- **The row leaves in the same commit in which the requirement's state changes.** There is no
+  `[pending]` requirement without a row, nor a row without a `[pending]` requirement.
+- **Code that breaks an `[implemented]` requirement is a deviation found:** the requirement goes back
+  to `[pending]`, gets its row, and is fixed before anything else.
+- **A new feature is born and closes on the same branch.** Its requirements enter as `[pending]` and
+  leave `[implemented]` or `[field validation]` before the merge.
+- **Only the maintainer opens a deviation on purpose.** Writing down a requirement to implement later
+  is the maintainer's decision, stated by the maintainer.
+
+### The paths
+
+All work runs one of these paths, through Spec Kit's commands. There is no change, however small,
+outside them.
+
+- **A new feature** runs the whole path: specify → clarify → plan → tasks → analyze → implement →
+  converge (`/speckit-specify` → `/speckit-clarify` → `/speckit-plan` → `/speckit-tasks` →
+  `/speckit-analyze` → `/speckit-implement` → `/speckit-converge`). The plan starts only after the
+  maintainer answers the design questions.
+- **Closing a deviation** starts at the plan and follows the same path: plan → tasks → analyze →
+  implement → converge.
+- **A fix** runs assess → fix → test (`/speckit-bug-assess` → `/speckit-bug-fix` →
+  `/speckit-bug-test`). The domain's specification is read first, and corrected in the same change
+  when the fix makes it false.
+- **A refactor** runs plan → tasks → implement, against the specification the domain already has.
+- **An idea not yet known to be worth specifying** goes first through assessment
+  (`/speckit-assess-intake` → `-research` → `-define` → `-shape` → `-decide`).
+
+### What every specification carries
+
+- **Every specification carries the *what*, in full.** The *how* and the *why* live in `docs/`.
+- **Every specification has the shape of Spec Kit's template** — its sections, in its order — and the
+  quality checklist in `checklists/requirements.md`. The template in use is the one in
+  `.specify/templates/overrides/`.
+- **A specification says what, not with what.** Technology stays in a specification only where
+  naming it is the clearest way to state the rule — the protocol or format that crosses the system's
+  boundary, the security parameter, the cryptographic primitive, the word a person types —, and each
+  domain's quality checklist lists those places. **That list is meant to shrink.**
+- **Every functional requirement carries a state** — `[implemented]`, `[pending]` or
+  `[field validation]` — and the trace to the standard, the code and the test. What only a real
+  network confirms goes in the domain's `checklists/field.md`.
+- **The plan, the tasks and the reports are kept**, as Spec Kit leaves them; in the PR that closes the
+  work, the plan and the tasks move to `specs/NNN-domain/features/<number>-<name>/`.
+- **Before every commit that touches code:** `mise run test`, `mise run lint` and `mise run clippy`.
+
+## Governance
+
+This constitution prevails over any other practice of lynx. Only the maintainer amends it, and an
+amendment goes through the same review path as code.
+
+The version follows semantic versioning: **MAJOR** when a principle or rule is removed or redefined
+incompatibly; **MINOR** when a principle, a rule or a section is added or expanded; **PATCH** for
+clarification and wording.
+
+Every plan carries the *Constitution Check* and the list of *Open Specification Deviations*, and a
+violation passes only when justified in *Complexity Tracking* and accepted by the maintainer. The
+day-to-day working rules — commands, code conventions, the PR process — are in
+[`AGENTS.md`](../../AGENTS.md), which is subordinate to this document.
+
+**Version**: 1.0.0 | **Ratified**: 2026-11-30 | **Last Amended**: 2026-11-30

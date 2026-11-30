@@ -1,0 +1,108 @@
+# Normative References
+
+**The catalogue of standards, protocol specifications and technical references lynx's specifications cite — one entry per document, with the identifier used in citations, the reference edition, what it governs here, how the text is obtained and the name of the file the text is looked for in.**
+
+---
+
+## 📐 How this catalogue is used
+
+🔖 Every specification in `specs/` cites a standard by the **identifier** in the first column, followed by the clause: `[RFC-8439] §2.8`, `[RFC-9000] §10.1`. An identifier that is not in this file cannot appear in a specification — whoever needs a new reference first adds its row here.
+
+📁 The texts **are not in the repository**: many are under copyright. They are read from the folder named by the environment variable **`LYNX_STANDARDS_DIR`**, and the **File** column gives the exact name expected inside it. Papers and project documents live in its `literature/` subfolder.
+
+⚠️ A clause is cited as verified only when it was checked against the full text. When the file is not in the folder, or the text is paid, the citation carries the mark **`(clause not verified)`** in the specification itself. A paid text is never asked for: it is cited from public material.
+
+🏷️ In the **Access** column: **paid** is sold by the publisher named; **free** is published in full by the publisher itself or by the authors; **draft** is an IETF working document, free and without an RFC number yet.
+
+---
+
+## 🔐 Cryptography — Bernstein's primitives first
+
+🥇 **lynx's preference in cryptography is for Daniel J. Bernstein's primitives** — the **ChaCha20** stream cipher, the **Poly1305** authenticator, the **X25519** key exchange, the **Ed25519** signatures and the post-quantum **sntrup761** encapsulation (NTRU Prime). Where there is a choice, his primitive wins over one designed by **NIST** or the **NSA**. The public record behind that trust is in this section: a random number generator designed by the NSA and standardized by NIST carried a back door ([LIT-DUAL-EC]), and NIST's elliptic curves grow from seeds that were never explained, while every constant of Curve25519 is justified ([LIT-SAFECURVES]).
+
+📚 **NIST** documents stay in this catalogue for **practice** — key management, controls, secure development —, and never to choose an algorithm.
+
+| ID | Document | Edition | Governs here | Access | File |
+|---|---|---|---|---|---|
+| `DJB-CHACHA` | D. J. Bernstein — *ChaCha, a variant of Salsa20* | 2008-01-28 | The stream cipher of every connection | free (author) | `literature/PAPER-ChaCha-Bernstein-2008.pdf` |
+| `DJB-POLY1305` | D. J. Bernstein — *The Poly1305-AES message-authentication code* | 2005-03-29 | The one-time authenticator that goes with the cipher | free (author) | `literature/PAPER-Poly1305-Bernstein-2005.pdf` |
+| `DJB-CURVE25519` | D. J. Bernstein — *Curve25519: new Diffie-Hellman speed records* | 2006-02-09 | The classical half of the key exchange | free (author) | `literature/PAPER-Curve25519-Bernstein-2006.pdf` |
+| `DJB-ED25519` | D. J. Bernstein, N. Duif, T. Lange, P. Schwabe, B.-Y. Yang — *High-speed high-security signatures* | 2011-09-26 | The signatures of every certificate and of every signed list entry | free (authors) | `literature/PAPER-Ed25519-Bernstein-2011.pdf` |
+| `NTRU-PRIME` | D. J. Bernstein et al. — *NTRU Prime: round 3* | 2020-10-07 | The post-quantum sntrup761 encapsulation | free (authors) | `NTRU-Prime-spec-20201007.pdf` |
+| `SNTRUP761` | S. Josefsson — *Streamlined NTRU Prime sntrup761* (draft-josefsson-ntruprime-streamlined-00) | 2023 | The sntrup761 algorithm described as a protocol specification | draft (IETF) | `draft-josefsson-ntruprime-streamlined-00.txt` |
+| `SNTRUP-SSH` | M. Friedl, J. Mojzis, S. Josefsson — *Secure Shell Key Exchange Method Using Hybrid Streamlined NTRU Prime sntrup761 and X25519 with SHA-512* (draft-ietf-sshm-ntruprime-ssh-03) | 2025 | The model of the sntrup761 + X25519 hybrid: the two secrets combined into one | draft (IETF) | `draft-ietf-sshm-ntruprime-ssh-03.txt` |
+| `RFC-8439` | RFC 8439 — *ChaCha20 and Poly1305 for IETF Protocols* | 2018 | The ChaCha20-Poly1305 AEAD construction | free (IETF) | `RFC-8439.txt` |
+| `RFC-7748` | RFC 7748 — *Elliptic Curves for Security* | 2016 | The X25519 function | free (IETF) | `RFC-7748.txt` |
+| `RFC-8032` | RFC 8032 — *Edwards-Curve Digital Signature Algorithm (EdDSA)* | 2017 | Ed25519 | free (IETF) | `RFC-8032.txt` |
+| `BLAKE3` | J. O'Connor, J.-P. Aumasson, S. Neves, Z. Wilcox-O'Hearn — *BLAKE3: one function, fast everywhere* | version 20211102 | Hashing, key derivation and keyed hashing — its compression function is ChaCha's quarter round | free (authors) | `BLAKE3-spec.pdf` |
+| `RFC-4086` | RFC 4086 — *Randomness Requirements for Security* | 2005 | Where the random bytes of keys, nonces and identifiers come from | free (IETF) | `RFC-4086.txt` |
+| `LIT-DUAL-EC` | D. J. Bernstein, T. Lange, R. Niederhagen — *Dual EC: A Standardized Back Door* | 2015-07-31 | The documented reason for preferring Bernstein over NIST and the NSA | free (authors) | `literature/PAPER-Dual-EC-Bernstein-Lange-Niederhagen-2015.pdf` |
+| `LIT-SAFECURVES` | D. J. Bernstein, T. Lange — *SafeCurves: choosing safe curves for elliptic-curve cryptography* | site, read on 2026-10-14 | Rigid constants: why Curve25519 and not NIST's curves | free (authors) | `literature/SAFECURVES-index.html`, `literature/SAFECURVES-rigid.html` |
+
+---
+
+## 🔗 Transport, TLS and QUIC
+
+🛰️ **Every lynx connection is QUIC whose handshake is mutual TLS 1.3**, with one cipher suite, one key-exchange group and one signature scheme. These are the documents that define what crosses the wire.
+
+| ID | Document | Edition | Governs here | Access | File |
+|---|---|---|---|---|---|
+| `RFC-8446` | RFC 8446 — *The Transport Layer Security (TLS) Protocol Version 1.3* | 2018 | The version, the suite, the key-exchange group and the mutual authentication of every connection | free (IETF) | `RFC-8446.txt` |
+| `RFC-9325` | RFC 9325 (BCP 195) — *Recommendations for Secure Use of TLS and DTLS* | 2022 | The practice of configuring TLS | free (IETF) | `RFC-9325.txt` |
+| `RFC-7301` | RFC 7301 — *Transport Layer Security (TLS) Application-Layer Protocol Negotiation Extension* | 2014 | The application protocol every use names, and the refusal of a peer that does not speak it | free (IETF) | `RFC-7301.txt` |
+| `RFC-9000` | RFC 9000 — *QUIC: A UDP-Based Multiplexed and Secure Transport* | 2021 | Streams and their limits, connection IDs, idle timeout, stateless reset, address validation | free (IETF) | `RFC-9000.txt` |
+| `RFC-9001` | RFC 9001 — *Using TLS to Secure QUIC* | 2021 | TLS inside QUIC: what the handshake keys protect, and what keys from public values protect — the Initial and Retry packets —, the cipher exception of the constitution | free (IETF) | `RFC-9001.txt` |
+| `RFC-9221` | RFC 9221 — *An Unreliable Datagram Extension to QUIC* | 2022 | The datagrams that carry tunnelled packets, with no retransmission | free (IETF) | `RFC-9221.txt` |
+| `RFC-9308` | RFC 9308 — *Applicability of the QUIC Transport Protocol* | 2022 | The share of networks that block UDP, and why a connection can also run over TCP | free (IETF) | `RFC-9308.txt` |
+| `RFC-8085` | RFC 8085 (BCP 145) — *UDP Usage Guidelines* | 2017 | Keep-alive pacing for NAT bindings | free (IETF) | `RFC-8085.txt` |
+
+---
+
+## 🪪 Certificates and identifiers
+
+📜 **Identity is an Ed25519 key, proven by a chain of certificates**, and named by an identifier derived from that key — as a UUID and as an IPv6 address.
+
+| ID | Document | Edition | Governs here | Access | File |
+|---|---|---|---|---|---|
+| `RFC-5280` | RFC 5280 — *Internet X.509 Public Key Infrastructure Certificate and CRL Profile* | 2008 | Roots and anchors, basic constraints, key identifiers and extended key usage of the certificates | free (IETF) | `RFC-5280.txt` |
+| `RFC-8410` | RFC 8410 — *Algorithm Identifiers for Ed25519, Ed448, X25519, and X448 for Use in the Internet X.509 PKI* | 2018 | Ed25519 inside a certificate | free (IETF) | `RFC-8410.txt` |
+| `RFC-7093` | RFC 7093 — *Additional Methods for Generating Key Identifiers Values* | 2013 | The key identifier every certificate writes — the leftmost 160 bits of the SHA-256 of the public key | free (IETF) | `RFC-7093.txt` |
+| `RFC-5958` | RFC 5958 — *Asymmetric Key Packages* | 2010 | A root's private key in its file: the PKCS #8 structure openssl writes | free (IETF) | `RFC-5958.txt` |
+| `RFC-7468` | RFC 7468 — *Textual Encodings of PKIX, PKCS, and CMS Structures* | 2015 | The PEM of a root's file and of an installed certificate | free (IETF) | `RFC-7468.txt` |
+| `RFC-9562` | RFC 9562 — *Universally Unique IDentifiers (UUIDs)* | 2024 | The version 8 UUID a public key gives, and the `urn:uuid:` form a certificate names it with | free (IETF) | `RFC-9562.txt` |
+
+---
+
+## 🌐 IPv6 addressing
+
+🧭 **A node's address is its identifier**: the Unique Local range, followed by the bits derived from its key.
+
+| ID | Document | Edition | Governs here | Access | File |
+|---|---|---|---|---|---|
+| `RFC-4193` | RFC 4193 — *Unique Local IPv6 Unicast Addresses* | 2005 | The fd00::/8 range a node's address lives in | free (IETF) | `RFC-4193.txt` |
+| `RFC-4291` | RFC 4291 — *IP Version 6 Addressing Architecture* | 2006 | The text form and the structure of an IPv6 address | free (IETF) | `RFC-4291.txt` |
+| `RFC-8200` | RFC 8200 — *Internet Protocol, Version 6 (IPv6) Specification* | 2017 | The packet the tunnel carries: its header, source and destination, and the minimum link MTU | free (IETF) | `RFC-8200.txt` |
+
+---
+
+## 🛡️ Security practice
+
+🧰 **Practice, not algorithms**: how keys are managed, which controls a networked component keeps, and how its software is developed.
+
+| ID | Document | Edition | Governs here | Access | File |
+|---|---|---|---|---|---|
+| `ETSI-303-645` | ETSI EN 303 645 — *Cyber Security for Consumer Internet of Things: Baseline Requirements* | v3.1.3, 2024 | Stored security parameters, secure communication, input validation, resilience | free (ETSI) | `ETSI-EN-303-645-v3.1.3.pdf` |
+| `NIST-800-53` | NIST SP 800-53 — *Security and Privacy Controls* | rev. 5 | Control catalogue: SC-5, SC-8, SC-12, SC-13, SC-23, SI-10, SI-11 | free (NIST) | `NIST-SP-800-53r5.pdf` |
+| `NIST-800-57` | NIST SP 800-57 Part 1 — *Recommendation for Key Management* | rev. 5, 2020 | Key management practice: separation by purpose, derivation, lifetime | free (NIST) | `NIST-SP-800-57pt1r5.pdf` |
+| `NIST-800-218` | NIST SP 800-218 — *Secure Software Development Framework (SSDF)* | 1.1, 2022 | Third-party dependencies and the software supply chain | free (NIST) | `NIST-SP-800-218.pdf` |
+
+---
+
+## 🐾 Inspirations
+
+🌍 **lynx is inspired by Yggdrasil and iroh, but P2P-first.** These are cited for design, not compliance: where an idea is taken from one, the specification says so and cites it.
+
+| ID | Document | Edition | Governs here | Access | File |
+|---|---|---|---|---|---|
+| `LIT-YGGDRASIL` | Yggdrasil Network — project documentation and whitepaper: addresses derived from keys, the TUN interface | site, read on 2026-11-29 | The idea of an IPv6 address that names a key, and of a tunnel that carries it | free (online: yggdrasil-network.github.io) | — |
+| `LIT-IROH` | n0 — *iroh*, project documentation: dialing by key, direct connections first, relays as fallback | 1.0, 2026 | The idea of dialing a peer by its key and preferring the direct path | free (online: docs.iroh.computer) | — |

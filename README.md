@@ -1,0 +1,85 @@
+# lynx
+
+**A peer-to-peer VPN where a node's address is its key — inspired by Yggdrasil and iroh, but P2P-first.**
+
+## 📚 Contents
+
+- [💡 About](#-about)
+- [🐾 The name](#-the-name)
+- [🧭 How it works](#-how-it-works)
+- [📦 Crates](#-crates)
+- [🔐 Cryptography](#-cryptography)
+- [🚧 Status](#-status)
+- [🛠️ Development](#️-development)
+- [⚖️ License](#️-license)
+
+---
+
+## 💡 About
+
+🌐 lynx connects machines directly to one another, wherever they are, and gives each one a stable IPv6 address that nobody assigns: the address is derived from the node's own key. Two nodes that can reach each other open a QUIC connection whose handshake is mutual TLS 1.3, prove their keys to each other, and from then on carry each other's packets under one end-to-end cipher.
+
+🧱 Underneath the VPN is a transfer layer that stands on its own as a library: it proves who a peer is, admits or refuses it against a root and a whitelist, and carries bytes and packets between peers. It stores nothing and generates no certificates — an application gives it its configuration and its keys, and keeps them however it sees fit.
+
+---
+
+## 🐾 The name
+
+🔗 lynx comes from **links** — what it makes between machines. And lynxes live across Europe, Asia and North America, in forests, mountains and snow: wherever they are, they get around. lynx is meant to do the same, reaching anywhere, peer to peer.
+
+---
+
+## 🧭 How it works
+
+🪪 **The address is the key.** A node's identity is an Ed25519 key. From it come a 120-bit identifier, an IPv6 address — the Unique Local prefix `fd00::/8` followed by those 120 bits — and a version 8 UUID carrying the same bits. The three forms convert into one another without loss, and none can be claimed without the key: every connection checks the address against the key the handshake proved, and every packet's source against its sender.
+
+📜 **Admission is a chain to a root.** Each network has a root, made by its operator with any tool they like. lynx validates the chain a peer presents against that root, under a fixed profile, and admits it according to a whitelist of groups and a signed blacklist that can revoke a node, or a whole branch of the chain, while it is connected.
+
+🛰️ **Direct paths first.** Peers talk to each other directly over QUIC, falling back to the same connection carried over TCP where UDP is blocked. Relays and NAT traversal are planned, and will carry only the end-to-end cipher: a relay never decrypts what passes through it.
+
+🧪 **Inspirations.** From Yggdrasil, lynx takes the idea of an IPv6 address that names a key and a tunnel device that carries it. From iroh, it takes dialing a peer by its key over QUIC and preferring the direct path. Unlike either, lynx admits peers by a chain of certificates to a root the network's operator owns.
+
+---
+
+## 📦 Crates
+
+| Crate | What it is |
+|---|---|
+| `lynx-net` | The library: identity, chain validation, the whitelist and the blacklist, and the QUIC transport |
+| `lynx-vpn` | The VPN, built as the binary `lynx`: the tunnel device, routing between addresses and peers, and the command line |
+
+---
+
+## 🔐 Cryptography
+
+🥇 lynx uses Daniel J. Bernstein's primitives and accepts no weaker fallback: ChaCha20-Poly1305 is the only TLS 1.3 suite, the key exchange is the post-quantum hybrid sntrup761 + X25519, signatures and certificates are Ed25519, and hashing and identifiers are BLAKE3. There is no AES (beyond what QUIC itself fixes for its first packets), no RSA, no NIST curve and no TLS before 1.3.
+
+> ⚠️ Not every implementation lynx uses has had a public security audit. The sntrup761 implementation, the hybrid key exchange's combiner, the QUIC stack and the BLAKE3 crate are among those without one. Each is recorded, with its safeguard and its migration path, in the *Accepted Deviations* of the specification that uses it. Moving to audited implementations is planned once the first version works.
+
+---
+
+## 🚧 Status
+
+🌱 lynx is at its beginning. The repository's tooling and constitution are in place; the transfer layer and the VPN are being specified and built, one Spec Kit feature at a time.
+
+---
+
+## 🛠️ Development
+
+📐 lynx is developed **only** through Spec-Driven Development with [Spec Kit](https://github.com/github/spec-kit): every change starts in a specification under `specs/`, and the constitution in `.specify/memory/constitution.md` governs all of it. `AGENTS.md` holds the day-to-day rules for people and coding agents alike.
+
+🧰 The tests and builds run in a container (podman), from a pinned build image:
+
+```bash
+mise run agent-setup -- <agent>   # Spec Kit's commands for your coding agent, untracked
+mise run test                     # every contract, then the native suites
+mise run lint                     # ShellCheck over every script
+mise run clippy                   # Rust lints, warnings as errors
+mise run spec-status              # what the specification still asks for
+```
+
+---
+
+## ⚖️ License
+
+📄 lynx is free software under the **GNU Lesser General Public License, version 3 or later, with a linking exception**: changes to lynx itself stay free, and a program may link lynx statically or dynamically under its own license. The terms are in `LICENSE`, with the LGPL in `COPYING.LESSER` and the GPL it builds on in `COPYING`.
