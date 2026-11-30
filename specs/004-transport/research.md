@@ -111,10 +111,13 @@ design questionnaire are cited as Q1 to Q9 of this rework.
 
 ## R13 — Chains of Ed25519 keys
 
-- **Decision**: a link is a key and its parent's Ed25519 signature over `lynx-chain-v1`, a zero byte
-  and the key (spec 002); a chain is up to four links, leaf first; validation walks up from the leaf
-  until the link the group's authority signed, each signature checked with `ed25519-dalek`'s strict
-  verification. The admission message carries the links as they are, 96 bytes each. Keys and links are
+- **Decision**: a link is a key, the key above it, and the Ed25519 signature of the key above over
+  `lynx-chain-v1`, a zero byte, the key above and the key (spec 002): naming both ends under a context
+  of its own, a link cannot be forged, moved under another key, or made by a signature meant for
+  anything else (maintainer). A chain is up to four links, leaf first, each one's key above the next
+  one's key; validation walks up from the leaf until the link whose key above is the group's authority,
+  each signature checked with `ed25519-dalek`'s strict verification. The admission message carries the
+  links as they are, 128 bytes each. Keys and links are
   hexadecimal text in the configuration; the identity key stays PKCS #8 PEM, as openssl writes it.
   `scripts/chain.sh` makes keys with `openssl genpkey` and signs links with `openssl pkeyutl -rawin`.
 - **Rationale**: the maintainer's decision: the transport proves raw Ed25519 keys, so the chain need be

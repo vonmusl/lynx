@@ -5,8 +5,10 @@
 ## Purpose and Scope
 
 A peer proves it belongs to a network with a chain of Ed25519 keys that ends at an authority the
-network's operator holds: each key in it signed by the private key above it, and nothing else — no
-name, no date, no role. This domain says the bytes of a link, the bytes a link's signature covers, and
+network's operator holds: each link a key, the key above it and that key's signature of the two, and
+nothing else — no name, no date, no role. A link names both ends of what it signs, under a context of
+its own, so it cannot be forged, moved under another key, or made by accident by a signature meant for
+anything else. This domain says the bytes of a link, the bytes a link's signature covers, and
 how a chain is validated against an authority, within a depth. lynx validates; it never makes a key or
 signs a link.
 
@@ -60,27 +62,29 @@ validate both.
 
 **Acceptance Scenarios**:
 
-1. **Given** a link in its text form, **When** lynx reads it, **Then** it gives the key and the
-   signature
+1. **Given** a link in its text form, **When** lynx reads it, **Then** it gives the key, the key
+   above it and the signature
 2. **Given** text of the wrong length or with a character that is not a hexadecimal digit, **When**
    lynx reads it, **Then** it is refused, saying where
 
 ### Edge Cases
 
 - A chain of more than four links is refused before any signature is checked.
+- A link whose key above is its own key, or whose key above is not the key of the link after it, is
+  refused before any signature is checked.
 - A signature over anything but the exact bytes this specification fixes — another context, another
-  key — does not verify.
+  key, another key above — does not verify.
 - A key of small order, or a signature that is not canonical, does not verify.
 
 ## Requirements *(mandatory)*
 
 ### Functional Requirements
 
-- **FR-001** `[pending]` — The system MUST read a public key from its 32 bytes or its text of 64 hexadecimal digits, and a link from its 96 bytes — the key, then the signature — or its text of 192 hexadecimal digits, upper or lower case; and refuse bytes or text of another length, a character that is not a hexadecimal digit, or a key that is not a point Ed25519 accepts, naming the length or the position.
+- **FR-001** `[pending]` — The system MUST read a public key from its 32 bytes or its text of 64 hexadecimal digits, and a link from its 128 bytes — its key, the key above it, then the signature — or its text of 256 hexadecimal digits, upper or lower case; and refuse bytes or text of another length, a character that is not a hexadecimal digit, a key that is not a point Ed25519 accepts, or a link whose key above is its own key, naming the length, the position or the reason.
   - **Standard**: [RFC-8032] §5.1.3 (clause not verified)
   - **Code**: —
   - **Test**: —
-- **FR-002** `[pending]` — The system MUST validate a chain — links, leaf first, each signed by the key of the link after it — against an authority key it is given: check each link's signature with Ed25519, strictly, over the bytes `lynx-chain-v1`, a zero byte and the link's key, under the key of the link after it, until the link the authority's key signed; and give, when it passes, the keys it passes through, from the leaf to the authority. The links after that one are not read.
+- **FR-002** `[pending]` — The system MUST validate a chain — links, leaf first, each naming as its key above the key of the link after it — against an authority key it is given: refuse a chain whose links do not follow on so; check each link's signature with Ed25519, strictly, under the key above the link names, over the bytes `lynx-chain-v1`, a zero byte, the key above and the link's key, until the link whose key above is the authority's; and give, when it passes, the keys it passes through, from the leaf to the authority. The links after that one are not read.
   - **Standard**: [RFC-8032] §5.1.7 (clause not verified)
   - **Code**: —
   - **Test**: —
@@ -114,13 +118,14 @@ validate both.
 | Part | Bytes |
 |---|---|
 | Key | the link's Ed25519 public key, 32 bytes |
-| Signature | 64 bytes: Ed25519, by the private key of the key above, over `lynx-chain-v1` (13 bytes of ASCII) · `0x00` · the link's key (32 bytes) |
-| Text form | the 96 bytes as 192 hexadecimal digits |
+| Key above | the Ed25519 public key that signs it, 32 bytes; never the link's own key |
+| Signature | 64 bytes: Ed25519, by the private key of the key above, over `lynx-chain-v1` (13 bytes of ASCII) · `0x00` · the key above (32 bytes) · the link's key (32 bytes) |
+| Text form | the 128 bytes as 256 hexadecimal digits |
 
 ### Key Entities
 
 - **Key**: an Ed25519 public key.
-- **Link**: a key and its parent's signature of it.
+- **Link**: a key, the key above it, and the signature of the key above over both.
 - **Chain**: the links a peer presents, leaf first; empty for a node whose own key is an authority.
 - **Validated path**: the keys from the leaf to the trusted authority, linked by signatures.
 
@@ -130,7 +135,8 @@ validate both.
 
 - **SC-001**: Every chain made by the repository's openssl tooling validates, and every one of the
   broken variants in the tests — wrong authority, too deep, a signature by another key, another
-  context, too long, garbled text — is refused with its reason.
+  context, a link moved under another key, links that do not follow on, a link above itself, too
+  long, garbled text — is refused with its reason.
 - **SC-002**: Validating a chain of four links takes under a millisecond on a small host.
 
 ## Assumptions

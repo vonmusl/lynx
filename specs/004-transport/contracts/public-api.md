@@ -36,12 +36,13 @@ impl NodeId {
 
 ```rust
 pub const MAX_CHAIN: usize = 4;
-pub struct Link;                           // a key and its parent's signature of it
+pub struct Link;                           // a key, the key above it, and the signature of the two
 impl Link {
-    pub fn from_bytes(bytes: &[u8; 96]) -> Result<Link, Error>;
-    pub fn from_text(text: &str) -> Result<Link, Error>;    // 192 hexadecimal digits
-    pub fn to_bytes(&self) -> [u8; 96];
+    pub fn from_bytes(bytes: &[u8; 128]) -> Result<Link, Error>;
+    pub fn from_text(text: &str) -> Result<Link, Error>;    // 256 hexadecimal digits
+    pub fn to_bytes(&self) -> [u8; 128];
     pub fn key(&self) -> PublicKey;
+    pub fn above(&self) -> PublicKey;
 }
 pub struct Chain;                          // 0 to 4 links, leaf first
 impl Chain {

@@ -25,8 +25,8 @@ each reads the other's within the opening deadline.
 
 | Element | Bytes |
 |---|---|
-| Admission | `0x01` · count (1 byte, 0–4) · each link, leaf first: its key (32 bytes) · its signature (64 bytes) |
-| A link's signature | Ed25519 by the key above, over `lynx-chain-v1` · `0x00` · the link's key (spec 002) |
+| Admission | `0x01` · count (1 byte, 0–4) · each link, leaf first: its key (32 bytes) · the key above (32 bytes) · the signature (64 bytes) |
+| A link's signature | Ed25519 by the key above, over `lynx-chain-v1` · `0x00` · the key above · the link's key (spec 002) |
 
 A refused peer's connection is closed with the refusal's code, above every code an application gives
 (a `u32`):

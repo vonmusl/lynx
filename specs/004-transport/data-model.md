@@ -16,8 +16,8 @@
 
 | Entity | Fields | Rules |
 |---|---|---|
-| `Link` | `PublicKey`, 64-byte signature | read from 96 bytes or 192 hex digits; the signature covers `lynx-chain-v1` · `0x00` · the key |
-| `Chain` | `Vec<Link>`, leaf first | 0 to 4 links; empty when the node's own key is an authority |
+| `Link` | `PublicKey`, the key above, 64-byte signature | read from 128 bytes or 256 hex digits; the key above is never its own; the signature covers `lynx-chain-v1` · `0x00` · the key above · the key |
+| `Chain` | `Vec<Link>`, leaf first | 0 to 4 links, each one's key above the next one's key; empty when the node's own key is an authority |
 | `ValidatedPath` | the keys from the leaf to the authority | built by strict Ed25519 verification, up to the depth allowed |
 
 ## Membership (003)

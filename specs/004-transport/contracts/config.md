@@ -38,8 +38,8 @@ key = """
 -----END PRIVATE KEY-----
 """
 chain = [                     # leaf first; empty when the node's own key is an authority
-  "<192 hex digits: the leaf's key and the anchor's signature of it>",
-  "<192 hex digits: the anchor's key and the root's signature of it>",
+  "<256 hex digits: the leaf's key, the anchor's key, the anchor's signature of both>",
+  "<256 hex digits: the anchor's key, the root's key, the root's signature of both>",
 ]
 
 [[whitelist]]                 # required, at least one group; order matters
