@@ -69,9 +69,6 @@
 
 | ID | Document | Edition | Governs here | Access | File |
 |---|---|---|---|---|---|
-| `RFC-5280` | RFC 5280 — *Internet X.509 Public Key Infrastructure Certificate and CRL Profile* | 2008 | Roots and anchors, basic constraints, key identifiers and extended key usage of the certificates | free (IETF) | `RFC-5280.txt` |
-| `RFC-8410` | RFC 8410 — *Algorithm Identifiers for Ed25519, Ed448, X25519, and X448 for Use in the Internet X.509 PKI* | 2018 | Ed25519 inside a certificate | free (IETF) | `RFC-8410.txt` |
-| `RFC-7093` | RFC 7093 — *Additional Methods for Generating Key Identifiers Values* | 2013 | The key identifier every certificate writes — the leftmost 160 bits of the SHA-256 of the public key | free (IETF) | `RFC-7093.txt` |
 | `RFC-5958` | RFC 5958 — *Asymmetric Key Packages* | 2010 | A root's private key in its file: the PKCS #8 structure openssl writes | free (IETF) | `RFC-5958.txt` |
 | `RFC-7468` | RFC 7468 — *Textual Encodings of PKIX, PKCS, and CMS Structures* | 2015 | The PEM of a root's file and of an installed certificate | free (IETF) | `RFC-7468.txt` |
 | `RFC-9562` | RFC 9562 — *Universally Unique IDentifiers (UUIDs)* | 2024 | The version 8 UUID a public key gives, and the `urn:uuid:` form a certificate names it with | free (IETF) | `RFC-9562.txt` |

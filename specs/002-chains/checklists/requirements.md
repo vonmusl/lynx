@@ -33,9 +33,8 @@
 The constitution lets a specification name technology only where the name is the rule. This list is
 meant to shrink.
 
-- X.509, DER, PEM (FR-001): the certificate format external tools produce and lynx reads
 - Ed25519 (FR-001, FR-002): the signature primitive of the constitution's closed list
-- Basic constraints, key usage, path length (FR-002, FR-003): the security parameters of a chain
+- The bytes of a link and of what its signature covers (FR-001, FR-002): the format external tools sign
 
 ## Notes
 

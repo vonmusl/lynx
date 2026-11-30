@@ -8,7 +8,7 @@ Two lynx nodes talk over the connections of a peer-to-peer transport, iroh's pro
 handshake is mutual TLS 1.3 with raw public keys, one cipher suite, one post-quantum
 hybrid key exchange and one signature scheme. A node has one **endpoint**, bound to one UDP port,
 from which it dials peers by their key and accepts them. Right after the handshake the two ends
-exchange their certificate chains and admit or refuse each other; only then does the application
+exchange their chains of keys and admit or refuse each other; only then does the application
 see the connection, which carries messages on streams and packets as datagrams until silence, a
 close or a revocation ends it. A node can be found with no server at all: it publishes its
 addresses in a public distributed table, under a record its own key signs.
@@ -19,7 +19,7 @@ key exchange; credentials; admission right after the handshake; the protocol nam
 streams, messages and datagrams; limits and deadlines; keep-alive; the randomness of the handshake;
 how a connection ends; what the application sees of a connection.
 
-**Out of scope**: validating a chain (`specs/002-certificates`); the lists a peer is judged by
+**Out of scope**: validating a chain (`specs/002-chains`); the lists a peer is judged by
 (`specs/003-membership`); the options' form (`specs/005-configuration`); relays and the NAT
 traversal they coordinate, a later feature; forwarding through other nodes, a later domain.
 
@@ -169,11 +169,11 @@ timeout and see the connection end as silent.
   - **Standard**: [RFC-8446] §4.2.7 · [RFC-7250] §4.1 · [RFC-9001] §5 · [RFC-8439] §2.8 · [NTRU-PRIME] · [RFC-7748] §5 (clause not verified)
   - **Code**: —
   - **Test**: —
-- **FR-003** `[pending]` — The system MUST take, as an end's credentials, its identity key and its chain — its certificate, whose key MUST be the identity's public key, followed by the authorities above it the peer does not hold —, refusing credentials whose two parts do not match; use the same credentials when dialing and when accepting; and wipe the key and every copy when it stops being used.
+- **FR-003** `[pending]` — The system MUST take, as an end's credentials, its identity key and its chain — its links, leaf first, the leaf's key the identity's public key, up to an authority the peer holds, or none when its own key is one —, refusing credentials whose two parts do not match; use the same credentials when dialing and when accepting; and wipe the key and every copy when it stops being used.
   - **Standard**: [RFC-8446] §4.4.2 (clause not verified)
   - **Code**: —
   - **Test**: —
-- **FR-004** `[pending]` — The system MUST, right after the handshake and before any application data, have each end send its chain to the other as one bounded message on the connection's first stream; validate the chain received (`specs/002-certificates`), refuse it when its leaf's key is not the key the handshake proved, and judge the proven peer against the whitelist and the blacklist (`specs/003-membership`) and the application's own check; and close a connection that is not admitted, with the refusal's code, before the application learns of it, the other end learning the refusal.
+- **FR-004** `[pending]` — The system MUST, right after the handshake and before any application data, have each end send its chain to the other as one bounded message on the connection's first stream; validate the chain received (`specs/002-chains`), refuse it when its leaf's key is not the key the handshake proved, and judge the proven peer against the whitelist and the blacklist (`specs/003-membership`) and the application's own check; and close a connection that is not admitted, with the refusal's code, before the application learns of it, the other end learning the refusal.
   - **Standard**: [RFC-8446] §4.4.3 (clause not verified)
   - **Code**: —
   - **Test**: —
@@ -189,7 +189,7 @@ timeout and see the connection end as silent.
   - **Standard**: [RFC-8446] §6.2 (clause not verified)
   - **Code**: —
   - **Test**: —
-- **FR-009** `[pending]` — The system MUST give, of every connection, the peer the handshake proved and admission accepted — its certificate, the chain it presented, its public key, its identifier and address, and the group it was admitted into —, the IP address and port it is reached at now, and nothing more about who it is.
+- **FR-009** `[pending]` — The system MUST give, of every connection, the peer the handshake proved and admission accepted — the chain it presented, its public key, its identifier and address, and the group it was admitted into —, the IP address and port it is reached at now, and nothing more about who it is.
   - **Standard**: —
   - **Code**: —
   - **Test**: —
@@ -213,7 +213,7 @@ timeout and see the connection end as silent.
   - **Standard**: [RFC-9000] §10.1 (clause not verified)
   - **Code**: —
   - **Test**: —
-- **FR-015** `[pending]` — The system MUST keep every connection's path alive with signs of life at the interval the instance is configured with — 15 s by default, below the shortest common NAT binding timeout —, or send none when the instance is configured so.
+- **FR-015** `[pending]` — The system MUST keep every connection, and each path it uses, alive with signs of life every 5 s — the transport's heartbeat, below the shortest common NAT binding timeout —, so that a connection ends as silent only when its peer is gone or unreachable.
   - **Standard**: [RFC-9000] §10.1.2 · [RFC-8085] §3.5 (clause not verified)
   - **Code**: —
   - **Test**: —
@@ -237,7 +237,7 @@ timeout and see the connection end as silent.
   - **Standard**: [BEP-0005] · [BEP-0044] · [LIT-PKARR] (clause not verified)
   - **Code**: —
   - **Test**: —
-- **FR-026** `[pending]` — The system MUST publish, in its record, its IP addresses and ports and nothing else — no certificate, group, peer or name —; and publish nothing and look up nothing when the instance disables the table.
+- **FR-026** `[pending]` — The system MUST publish, in its record, its IP addresses and ports and nothing else — no chain, group, peer or name —; and publish nothing and look up nothing when the instance disables the table.
   - **Standard**: —
   - **Code**: —
   - **Test**: —
@@ -254,7 +254,7 @@ timeout and see the connection end as silent.
 - **Record**: a node's locators, signed by its key, published in the public table.
 - **Connection**: a proven and admitted peer, an agreed version, streams and datagrams, until it ends.
 - **Credentials**: the identity key and the chain whose leaf carries its public key.
-- **Proven peer**: certificate, chain, key, identifier, address and group.
+- **Proven peer**: chain, key, identifier, address and group.
 - **Stream**: a tagged, prioritized, bidirectional carrier of whole messages.
 - **Datagram**: an unreliable packet, delivered whole or not at all.
 

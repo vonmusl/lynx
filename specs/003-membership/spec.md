@@ -13,7 +13,7 @@ enforces the lists: sourcing them, and sourcing them securely, is the applicatio
 **In scope**: the whitelist and its groups; the blacklist; judging a proven peer against both; judging
 open connections again when either changes.
 
-**Out of scope**: validating a chain (`specs/002-certificates`); the handshake that proves a peer and
+**Out of scope**: validating a chain (`specs/002-chains`); the handshake that proves a peer and
 the closing of a connection (`specs/004-transport`); how the lists are given (`specs/005-configuration`);
 where the lists come from, how they are signed, carried or stored — the application's (constitution,
 Principle I).
@@ -22,7 +22,6 @@ Principle I).
 
 | ID | What it governs in this domain |
 |---|---|
-| `RFC-5280` | The authority a group trusts, and the depth below it |
 | `NIST-800-53` | Account and access management, error handling |
 
 ## User Scenarios & Testing *(mandatory)*
@@ -74,8 +73,8 @@ closed as revoked, and a new dial refused.
 
 ### Functional Requirements
 
-- **FR-001** `[pending]` — The system MUST take as a whitelist an ordered list of groups, each an authority certificate — its public part only —, the depth below it within which a chain fits it, and the group's name, and admit a proven peer into the first group whose authority its chain reaches within that depth; and refuse a peer whose chain fits no group.
-  - **Standard**: [RFC-5280] §6.1 (clause not verified)
+- **FR-001** `[pending]` — The system MUST take as a whitelist an ordered list of groups, each an authority's public key, the depth below it within which a chain fits it, and the group's name, and admit a proven peer into the first group whose authority its chain reaches within that depth; and refuse a peer whose chain fits no group.
+  - **Standard**: —
   - **Code**: —
   - **Test**: —
 - **FR-002** `[pending]` — The system MUST take as a blacklist a plain list of Ed25519 public keys and refuse a proven peer whose path holds one of them — its own key, or the key of an authority that actually signed on its path, found by signature and not by the order presented —, so that blocking an authority refuses everything it issued and blocking a group's authority refuses the whole group.
@@ -97,7 +96,7 @@ closed as revoked, and a new dial refused.
 
 ### Key Entities
 
-- **Group**: an authority certificate, a depth and a name; what a peer is admitted as.
+- **Group**: an authority's public key, a depth and a name; what a peer is admitted as.
 - **Whitelist**: the ordered groups; a peer takes the first it fits.
 - **Blacklist**: the plain list of blocked Ed25519 public keys.
 

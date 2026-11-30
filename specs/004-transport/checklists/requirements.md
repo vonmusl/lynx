@@ -40,7 +40,7 @@ meant to shrink.
 - UDP (FR-001): the carrier that crosses the network
 - The Mainline distributed table and its signed records (FR-025, FR-026): the public system a node is found through
 - Router port mapping (FR-027): the protocols spoken to the local router
-- Keep-alive interval 15 s (FR-015): a reliability parameter
+- Keep-alive interval 5 s (FR-015): a reliability parameter, the transport's own
 
 ## Notes
 

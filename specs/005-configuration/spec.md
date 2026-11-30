@@ -20,7 +20,7 @@ application — the application's decisions (constitution, Principle I); what ea
 
 | ID | What it governs in this domain |
 |---|---|
-| `RFC-7468` | Keys and certificates written as PEM text inside configuration |
+| `RFC-7468` | The identity key written as PEM text inside configuration |
 | `NIST-800-53` | Input validation, error handling |
 | `ETSI-303-645` | Validation of input data |
 
@@ -65,14 +65,14 @@ in code.
 
 ### Edge Cases
 
-- A key or certificate is given as PEM text inside the configuration; lynx never reads a path.
+- The identity key is given as PEM text inside the configuration, keys and links as hexadecimal text; lynx never reads a path.
 - A configuration that cannot be read is refused whole: no part of it is used and nothing is guessed.
 
 ## Requirements *(mandatory)*
 
 ### Functional Requirements
 
-- **FR-001** `[pending]` — The system MUST declare its configuration as typed structures — the endpoint's options (listen address, application protocol, versions, limits, deadlines, keep-alive interval, key-exchange group number, certificate validity method, whether to publish in and look up the public table, whether to ask the router for a port mapping), the credentials (the identity key and its chain), the whitelist and the blacklist — that an application can build in code and hand to lynx.
+- **FR-001** `[pending]` — The system MUST declare its configuration as typed structures — the endpoint's options (listen address, application protocol, versions, limits, deadlines, key-exchange group number, whether to publish in and look up the public table, whether to ask the router for a port mapping), the credentials (the identity key and its chain), the whitelist and the blacklist — that an application can build in code and hand to lynx.
   - **Standard**: —
   - **Code**: —
   - **Test**: —
@@ -80,11 +80,11 @@ in code.
   - **Standard**: [ETSI-303-645] §5.13-1 · [NIST-800-53] SI-10 (clause not verified)
   - **Code**: —
   - **Test**: —
-- **FR-003** `[pending]` — The system MUST give every option a good, recommended default wherever one exists — limits, deadlines, intervals, versions, the application protocol, the key-exchange group number, the method of checking certificate validity, the public table and the port mapping both on —, documented with the option and overridable by the application; and require only what has no safe default: the identity key, its chain and the whitelist.
+- **FR-003** `[pending]` — The system MUST give every option a good, recommended default wherever one exists — limits, deadlines, intervals, versions, the application protocol, the key-exchange group number, the public table and the port mapping both on —, documented with the option and overridable by the application; and require only what has no safe default: the identity key, its chain and the whitelist.
   - **Standard**: —
   - **Code**: —
   - **Test**: —
-- **FR-004** `[pending]` — The system MUST parse TOML text the application gives into the configuration structures, with keys and certificates as PEM text inside it; refuse an unknown key, a value of the wrong type and malformed text, naming the key's path and its line; and open no file, read no environment variable and resolve no path.
+- **FR-004** `[pending]` — The system MUST parse TOML text the application gives into the configuration structures, with the identity key as PEM text and keys and links as hexadecimal text inside it; refuse an unknown key, a value of the wrong type and malformed text, naming the key's path and its line; and open no file, read no environment variable and resolve no path.
   - **Standard**: [RFC-7468] §2 · [NIST-800-53] SI-10 (clause not verified)
   - **Code**: —
   - **Test**: —

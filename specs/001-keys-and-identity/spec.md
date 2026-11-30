@@ -13,7 +13,7 @@ that convert into one another without loss.
 identity's private key; the identifier, the address and the UUID a public key gives, their text
 forms and the conversions between them.
 
-**Out of scope**: certificates and chains (`specs/002-certificates`); who is admitted
+**Out of scope**: chains (`specs/002-chains`); who is admitted
 (`specs/003-membership`); connections (`specs/004-transport`); how configuration is given
 (`specs/005-configuration`). lynx makes no key pair for an identity: the application gives it one,
 made externally (constitution, Principle I).
