@@ -206,7 +206,7 @@ timeout and see the connection end as silent.
   - **Standard**: [RFC-9000] §10.1 (clause not verified)
   - **Code**: —
   - **Test**: —
-- **FR-015** `[pending]` — The system MUST keep every connection's path alive with signs of life at an interval that adapts to the NAT on the path: starting at 25 s; 5 s shorter, down to a floor of 15 s, when a connection to the same peer died silent and reopened within 10 s; 1 s longer, up to 25 s, for every 10 minutes a connection lives; each interval taken at 80–100% of its value at random; remembering the interval of at most 128 paths.
+- **FR-015** `[pending]` — The system MUST keep every connection's path alive with signs of life — by default at an interval that adapts to the NAT on the path, or at the fixed interval, or not at all, as the instance is configured —, the adaptive interval starting at 25 s; 5 s shorter, down to a floor of 15 s, when a connection to the same peer died silent and reopened within 10 s; 1 s longer, up to 25 s, for every 10 minutes a connection lives; each interval taken at 80–100% of its value at random; remembering the interval of at most 128 paths.
   - **Standard**: [RFC-8085] §3.5 (clause not verified)
   - **Code**: —
   - **Test**: —

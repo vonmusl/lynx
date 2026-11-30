@@ -7,7 +7,7 @@ are refused. Everything but the identity, its chain and the whitelist has a reco
 
 ```toml
 [endpoint]
-listen = "[::]:7523"          # default
+listen = "[::]:7523"          # default; recommended: a random port of your own
 alpn = "lynx"                 # default
 versions = [1]                # default, newest first
 group = 0xFE31                # default; the hybrid's TLS group number
@@ -54,6 +54,10 @@ authority = """
 [blacklist]                   # optional
 keys = ["<64 hex digits of an Ed25519 public key>"]
 ```
+
+The default port 7523 is only a fallback: any port works, and peers are dialed at whatever address
+and port they listen on. The recommended practice is to choose a random port as the convention of each
+project built on lynx, or of each node.
 
 A parse or validation error names the key's path (for example `endpoint.limits.message`), the line,
 the value and the bound or reason.

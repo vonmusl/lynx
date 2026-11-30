@@ -70,6 +70,11 @@ planning questionnaire are cited as Q-numbers.
 
 Required, with no default: the identity key, its chain, the whitelist.
 
+**The port is a default, not a rule** (maintainer): every endpoint's listen address and every peer's
+address an application dials override it, so any port can serve as a convention. The documentation
+recommends that each project built on lynx — or each lynx-vpn node — pick a random port as its own
+convention, rather than rely on 7523.
+
 ## R8 — Randomness
 
 - **Decision**: `trait Random: Send + Sync { fn fill(&self, dest: &mut [u8]) -> Result<(), RandomError>; }`,
