@@ -27,7 +27,7 @@
 | `DJB-CHACHA` | D. J. Bernstein — *ChaCha, a variant of Salsa20* | 2008-01-28 | The stream cipher of every connection | free (author) | `literature/PAPER-ChaCha-Bernstein-2008.pdf` |
 | `DJB-POLY1305` | D. J. Bernstein — *The Poly1305-AES message-authentication code* | 2005-03-29 | The one-time authenticator that goes with the cipher | free (author) | `literature/PAPER-Poly1305-Bernstein-2005.pdf` |
 | `DJB-CURVE25519` | D. J. Bernstein — *Curve25519: new Diffie-Hellman speed records* | 2006-02-09 | The classical half of the key exchange | free (author) | `literature/PAPER-Curve25519-Bernstein-2006.pdf` |
-| `DJB-ED25519` | D. J. Bernstein, N. Duif, T. Lange, P. Schwabe, B.-Y. Yang — *High-speed high-security signatures* | 2011-09-26 | The signatures of every certificate and of every signed list entry | free (authors) | `literature/PAPER-Ed25519-Bernstein-2011.pdf` |
+| `DJB-ED25519` | D. J. Bernstein, N. Duif, T. Lange, P. Schwabe, B.-Y. Yang — *High-speed high-security signatures* | 2011-09-26 | Every node key, and the signatures of every certificate | free (authors) | `literature/PAPER-Ed25519-Bernstein-2011.pdf` |
 | `NTRU-PRIME` | D. J. Bernstein et al. — *NTRU Prime: round 3* | 2020-10-07 | The post-quantum sntrup761 encapsulation | free (authors) | `NTRU-Prime-spec-20201007.pdf` |
 | `SNTRUP761` | S. Josefsson — *Streamlined NTRU Prime sntrup761* (draft-josefsson-ntruprime-streamlined-00) | 2023 | The sntrup761 algorithm described as a protocol specification | draft (IETF) | `draft-josefsson-ntruprime-streamlined-00.txt` |
 | `SNTRUP-SSH` | M. Friedl, J. Mojzis, S. Josefsson — *Secure Shell Key Exchange Method Using Hybrid Streamlined NTRU Prime sntrup761 and X25519 with SHA-512* (draft-ietf-sshm-ntruprime-ssh-03) | 2025 | The model of the sntrup761 + X25519 hybrid: the two secrets combined into one | draft (IETF) | `draft-ietf-sshm-ntruprime-ssh-03.txt` |
@@ -49,6 +49,7 @@
 |---|---|---|---|---|---|
 | `RFC-8446` | RFC 8446 — *The Transport Layer Security (TLS) Protocol Version 1.3* | 2018 | The version, the suite, the key-exchange group and the mutual authentication of every connection | free (IETF) | `RFC-8446.txt` |
 | `RFC-9325` | RFC 9325 (BCP 195) — *Recommendations for Secure Use of TLS and DTLS* | 2022 | The practice of configuring TLS | free (IETF) | `RFC-9325.txt` |
+| `RFC-7250` | RFC 7250 — *Using Raw Public Keys in Transport Layer Security (TLS) and Datagram Transport Layer Security (DTLS)* | 2014 | The handshake in which each end proves its Ed25519 key without a certificate, before its chain is judged | free (IETF) | `RFC-7250.txt` |
 | `RFC-7301` | RFC 7301 — *Transport Layer Security (TLS) Application-Layer Protocol Negotiation Extension* | 2014 | The application protocol every use names, and the refusal of a peer that does not speak it | free (IETF) | `RFC-7301.txt` |
 | `RFC-9000` | RFC 9000 — *QUIC: A UDP-Based Multiplexed and Secure Transport* | 2021 | Streams and their limits, connection IDs, idle timeout, stateless reset, address validation | free (IETF) | `RFC-9000.txt` |
 | `RFC-9001` | RFC 9001 — *Using TLS to Secure QUIC* | 2021 | TLS inside QUIC: what the handshake keys protect, and what keys from public values protect — the Initial and Retry packets —, the cipher exception of the constitution | free (IETF) | `RFC-9001.txt` |
