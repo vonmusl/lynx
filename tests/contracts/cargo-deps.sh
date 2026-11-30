@@ -8,12 +8,15 @@
 # name is added here on purpose, in a diff a reviewer reads, and a name left
 # here after its dependency went fails it too. A dependency comes from
 # crates.io with a version: never from git, another registry or a path, never
-# under another name, and no manifest patches or replaces a package. A crate held
+# under another name, and no manifest patches or replaces a package — but the
+# workspace's, whose [patch.crates-io] points each crate lynx patches in the open
+# (patches/<name>-<version>/, constitution Principle XI) at the folder
+# scripts/patched.sh prepares from its crates.io release, and nothing else. A crate held
 # to the exact version that was checked keeps that pin. No random-number crate
 # is a dependency: every random byte comes from the randomness interface, whose
 # one shipped implementation is the operating system's generator (getrandom).
-# The locked packages have a ceiling, and the QUIC crates a floor, the first
-# releases that fix their published advisories.
+# The locked packages have a ceiling, and the transport's crates a floor, the
+# releases reviewed.
 #
 # Before it reads the repository it proves itself on tests/fixtures/cargo-deps/:
 # good/ passes, and bad/ is refused on exactly the lines and rules bad.expect
@@ -29,14 +32,14 @@ repo="$(cd "$(dirname "$0")/../.." && pwd)"
 fixtures="$repo/tests/fixtures/cargo-deps"
 failures=0
 
-# The closed lists of crates/lynx-net/Cargo.toml, one per section; each name's
+# The closed lists of crates/lynx-core/Cargo.toml, one per section; each name's
 # reason is beside it in the manifest, and its audit status in the plan.
-net_dependencies="
-	quinn quinn-proto rustls rustls-webpki sntrup761 curve25519-dalek
-	ed25519-dalek blake3 chacha20poly1305 zeroize subtle tokio libc thiserror
-	getrandom toml serde futures-util"
-net_build=""
-net_dev="tokio"
+core_dependencies="
+	iroh iroh-mainline-address-lookup n0-mainline rustls rustls-webpki
+	sntrup761 curve25519-dalek ed25519-dalek blake3 zeroize subtle tokio
+	thiserror getrandom toml serde futures-util"
+core_build=""
+core_dev="tokio"
 
 # The workspace's own manifest declares no dependency.
 workspace_dependencies=""
@@ -49,10 +52,13 @@ pins="sntrup761@=0.4.0"
 random="rand rand_core rand_chacha rand_xorshift fastrand oorandom"
 
 # The locked packages: today's count is the ceiling, raised only on purpose.
-ceiling=116
+ceiling=380
 
-# The QUIC crates' floors: the first releases past their published advisories.
-floors="quinn-proto@0.11.19 quinn-udp@0.5.16"
+# The transport's floors: the releases reviewed, patches included.
+floors="iroh@1.5.0 iroh-relay@1.5.0 noq@1.5.0 noq-proto@1.5.0"
+
+# The crates lynx patches: every folder under patches/ that records its release.
+patched="$(for dir in "$repo"/patches/*/; do [ -f "$dir/SHA256" ] && basename "$dir"; done | tr '\n' ' ')"
 
 check() {
 	if [ "$2" = ok ]; then
@@ -64,10 +70,19 @@ check() {
 }
 
 # Every offence of the manifest $1/$2 against the closed lists $3 (dependencies),
-# $4 (build-dependencies) and $5 (dev-dependencies), as <manifest>:<line>:<rule>.
+# $4 (build-dependencies) and $5 (dev-dependencies), as <manifest>:<line>:<rule>;
+# $6, when given, the crates whose [patch.crates-io] entries the manifest may hold.
 offences() {
-	awk -v file="$2" -v deps="$3" -v build="$4" -v dev="$5" -v pins="$pins" -v random="$random" '
+	awk -v file="$2" -v deps="$3" -v build="$4" -v dev="$5" -v pins="$pins" -v random="$random" -v patched="${6:-}" '
 		function listed(name, list) { return index(" " list " ", " " name " ") > 0 }
+		function patch_entry(name, value,    n, k, crate) {
+			n = split(patched, crates, " ")
+			for (k = 1; k <= n; k++) {
+				crate = crates[k]
+				if (index(crate, name "-") == 1 && substr(crate, length(name) + 2) ~ /^[0-9][0-9.]*$/ && value == "{ path = \".build/patched/" crate "\" }") return 1
+			}
+			return 0
+		}
 		function report(rule) { print file ":" NR ":" rule }
 		BEGIN {
 			gsub(/[[:space:]]+/, " ", deps); gsub(/[[:space:]]+/, " ", build); gsub(/[[:space:]]+/, " ", dev)
@@ -78,7 +93,8 @@ offences() {
 		/^[[:space:]]*\[/ {
 			section = $0
 			gsub(/[[:space:]]/, "", section)
-			list = ""; table = ""
+			list = ""; table = ""; inpatch = 0
+			if (section == "[patch.crates-io]" && patched != "") { inpatch = 1; inlist = 0; next }
 			if (section ~ /^\[(patch|replace)/) { report("patch"); section = "" }
 			else if (section ~ /^\[(target\..*\.)?dependencies\]$/ || section == "[workspace.dependencies]") list = deps
 			else if (section ~ /^\[(target\..*\.)?build-dependencies\]$/) list = build
@@ -90,6 +106,12 @@ offences() {
 				judge(table, "")
 			}
 			inlist = (list != "" || section ~ /dependencies/) && table == ""
+			next
+		}
+		inpatch && /^[[:space:]]*[A-Za-z0-9_-]+[[:space:]]*=/ {
+			name = $0; sub(/^[[:space:]]*/, "", name); sub(/[[:space:]]*=.*/, "", name)
+			value = $0; sub(/^[^=]*=[[:space:]]*/, "", value); sub(/[[:space:]]+$/, "", value)
+			if (!patch_entry(name, value)) report("patch")
 			next
 		}
 		inlist && /^[[:space:]]*[A-Za-z0-9_-]+[[:space:]]*=/ {
@@ -150,15 +172,16 @@ else
 fi
 
 # Then the repository.
-manifest="crates/lynx-net/Cargo.toml"
-found="$( { offences "$repo" "$manifest" "$net_dependencies" "$net_build" "$net_dev"; stale "$repo" "$manifest" "$net_dependencies $net_build $net_dev"; } | tr '\n' ' ')"
-if [ -z "$found" ]; then check "every dependency of lynx-net is on its closed list, from crates.io, pinned where it must be" ok; else check "every dependency of lynx-net is on its closed list, from crates.io, pinned where it must be" "$found"; fi
+manifest="crates/lynx-core/Cargo.toml"
+found="$( { offences "$repo" "$manifest" "$core_dependencies" "$core_build" "$core_dev"; stale "$repo" "$manifest" "$core_dependencies $core_build $core_dev"; } | tr '\n' ' ')"
+if [ -z "$found" ]; then check "every dependency of lynx-core is on its closed list, from crates.io, pinned where it must be" ok; else check "every dependency of lynx-core is on its closed list, from crates.io, pinned where it must be" "$found"; fi
 
-found="$(offences "$repo" Cargo.toml "$workspace_dependencies" "" "" | tr '\n' ' ')"
-if [ -z "$found" ]; then check "the workspace's manifest declares no dependency and patches nothing" ok; else check "the workspace's manifest declares no dependency and patches nothing" "$found"; fi
+found="$( { offences "$repo" Cargo.toml "$workspace_dependencies" "" "" "$patched"
+	for crate in $patched; do grep -q "= { path = \".build/patched/$crate\" }" "$repo/Cargo.toml" || printf 'Cargo.toml:%s:unpatched\n' "$crate"; done; } | tr '\n' ' ')"
+if [ -z "$found" ]; then check "the workspace's manifest declares no dependency, and patches exactly the crates under patches/" ok; else check "the workspace's manifest declares no dependency, and patches exactly the crates under patches/" "$found"; fi
 
 found="$(lock_offences "$repo/Cargo.lock" | tr '\n' ' ')"
-if [ -z "$found" ]; then check "the lock keeps under its ceiling of $ceiling packages, and the QUIC crates at or above their floors" ok; else check "the lock keeps under its ceiling of $ceiling packages, and the QUIC crates at or above their floors" "$found"; fi
+if [ -z "$found" ]; then check "the lock keeps under its ceiling of $ceiling packages, and the transport's crates at or above their floors" ok; else check "the lock keeps under its ceiling of $ceiling packages, and the transport's crates at or above their floors" "$found"; fi
 
 [ "$failures" -eq 0 ] || exit 1
 printf 'all checks passed\n'

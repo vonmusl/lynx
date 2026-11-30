@@ -1,24 +1,23 @@
-//! # The transport — one endpoint, connections proven both ways, streams and datagrams (spec 004).
+//! # The transport — one endpoint, connections proven and admitted both ways, streams and datagrams
+//! (spec 004).
 //!
-//! A node has one [`Endpoint`]: one IP address and port, UDP and TCP, from which it both dials and
-//! accepts. Every [`Connection`] is QUIC whose handshake is mutual TLS 1.3 with lynx's profile
-//! ([`crate::tls`]); once the handshake has ended, each end judges the other by its lists and its own
-//! check, the two agree a protocol version on an internal stream, and only then is the connection handed
-//! to the application. It carries tagged [`Stream`]s of whole messages and unreliable datagrams, until
-//! silence, a close or a revocation ends it — and the application learns which ([`Ended`]). A peer is
-//! always dialed at an IP address and a port, never an address alone.
+//! A node has one [`Endpoint`]: one UDP port, from which it dials peers by their key and accepts them,
+//! on iroh's protocol. Every [`Connection`] is QUIC whose handshake is mutual TLS 1.3 with raw public
+//! keys and lynx's profile ([`crate::tls`]); right after it, each end sends its chain and judges the
+//! other's by its lists and its own check, and only then is the connection handed to the application.
+//! It carries tagged [`Stream`]s of whole messages and unreliable datagrams, until silence, a close or a
+//! revocation ends it — and the application learns which ([`Ended`]). A peer is dialed by its key, at
+//! the IP addresses and ports given — always both — or at those the public table finds.
 //!
 //! The endpoint publishes what happens as [`Event`]s, and judges every open connection again when the
 //! lists change: the one no longer admitted is closed as revoked.
 
-mod confirm;
+mod admit;
 mod endpoint;
 mod error;
-mod keepalive;
-mod path;
-mod quic;
 mod stream;
-mod unreachable;
+#[cfg(feature = "table")]
+mod table;
 #[cfg(test)]
 mod tests;
 
@@ -27,39 +26,28 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Duration;
 
-use quinn::{ConnectionError, VarInt};
+use iroh::TransportAddr;
+use iroh::endpoint::{Connection as Quic, ConnectionError, VarInt};
 use tokio::sync::{broadcast, watch};
 
 pub use crate::tls::{Credentials, Side};
-pub use confirm::Check;
+pub use admit::Check;
 pub use endpoint::Endpoint;
 pub use error::{At, Error, Garbled, Op, Refusal};
 pub use stream::{Receiver, Sender, Stream};
-pub use unreachable::Unreachable;
 
-use crate::cert::Certificate;
+use crate::chain::Chain;
 use crate::identity::{NodeId, PublicKey};
 use crate::lists::{GroupName, Refused, Verdict, Watched};
-
-pub(crate) use crate::config::VERSIONS;
 
 /// The code a connection is closed with when the application's handles are all gone without closing
 /// it: a normal end.
 const DONE: u32 = 0;
 
-/// The codes of the closes the endpoint makes itself, above every code an application can give
-/// ([`Connection::close`] takes a `u32`), so the two never meet: this side refused the proven peer; the
-/// two ends speak no version in common; a message of the negotiation was not one; a message was longer
-/// than the ceiling; the lists no longer admit the peer.
-const REFUSED: u64 = (1 << 32) + 1;
-/// The two ends speak no version in common.
-const NO_VERSION: u64 = (1 << 32) + 2;
-/// A message of the negotiation was not one.
-const GARBLED: u64 = (1 << 32) + 3;
-/// A message was longer than the ceiling.
-const TOO_LONG: u64 = (1 << 32) + 4;
-/// The lists no longer admit the peer.
-const BLOCKED: u64 = (1 << 32) + 5;
+/// The code of the endpoint's close of a connection on which a message was longer than the ceiling:
+/// above every code an application can give ([`Connection::close`] takes a `u32`), apart from the
+/// refusals' codes ([`Refusal`]).
+const TOO_LONG: u64 = (1 << 32) + 0x100;
 
 /// How many events the subscription keeps for a slow subscriber before it skips the oldest.
 const EVENTS: usize = 256;
@@ -68,31 +56,28 @@ const EVENTS: usize = 256;
 /// with, and the only one (FR-009).
 #[derive(Clone, Debug)]
 pub struct Peer {
-    /// The chain it proved, its own certificate first.
-    chain: Vec<Certificate>,
+    /// The key its handshake proved.
+    key: PublicKey,
+    /// The chain it presented, its own link first.
+    chain: Chain,
     /// The group the lists admitted it in when it opened.
     group: GroupName,
 }
 
 impl Peer {
-    /// The peer of the proven `chain`, admitted in `group`.
-    pub(crate) fn new(chain: Vec<Certificate>, group: GroupName) -> Peer {
-        Peer { chain, group }
+    /// The peer that proved `key` and presented `chain`, admitted in `group`.
+    pub(crate) fn new(key: PublicKey, chain: Chain, group: GroupName) -> Peer {
+        Peer { key, chain, group }
     }
 
-    /// Its certificate.
-    pub fn certificate(&self) -> &Certificate {
-        &self.chain[0]
+    /// The chain it presented, its own link first; empty when its key is an authority.
+    pub fn chain(&self) -> &Chain {
+        &self.chain
     }
 
-    /// The authorities it presented above its certificate, in the order sent.
-    pub fn authorities(&self) -> &[Certificate] {
-        &self.chain[1..]
-    }
-
-    /// Its key.
+    /// The key its handshake proved.
     pub fn public_key(&self) -> PublicKey {
-        self.chain[0].public_key()
+        self.key
     }
 
     /// Its identifier.
@@ -140,8 +125,8 @@ pub enum Event {
     Opened {
         /// The peer.
         peer: Peer,
-        /// Its address and port.
-        remote: SocketAddr,
+        /// The IP address and port it speaks from, when the path is a direct one.
+        remote: Option<SocketAddr>,
     },
     /// A connection ended.
     Ended {
@@ -157,15 +142,17 @@ pub enum Event {
         /// Its new group.
         group: GroupName,
     },
-    /// A dial from this address was refused because the endpoint was full.
+    /// A dial from this address was refused, before its handshake, because the endpoint was full.
     Refused {
-        /// The address and port it came from.
-        remote: SocketAddr,
+        /// The IP address and port it came from, when it came directly.
+        remote: Option<SocketAddr>,
     },
-    /// The host reported a datagram's destination unreachable.
-    Unreachable {
-        /// The address and port the datagram was sent to.
-        destination: SocketAddr,
+    /// A peer was refused at its handshake or its admission, or refused this end.
+    NotAdmitted {
+        /// The connection.
+        at: At,
+        /// Why, when it is known.
+        refusal: Option<Refusal>,
     },
 }
 
@@ -200,14 +187,14 @@ pub(crate) struct Judged {
     /// Why the lists revoked it, when they did.
     revoked: Mutex<Option<Refused>>,
     /// The connection.
-    quic: quinn::Connection,
+    quic: Quic,
     /// Where the events go, and the peer's identifier.
     events: Mutex<Option<(broadcast::Sender<Event>, NodeId)>>,
 }
 
 impl Judged {
     /// What `quic`, whose peer the lists admitted in `group`, is told.
-    pub(crate) fn new(group: GroupName, quic: quinn::Connection) -> Judged {
+    pub(crate) fn new(group: GroupName, quic: Quic) -> Judged {
         Judged { group: watch::Sender::new(group), revoked: Mutex::new(None), quic, events: Mutex::new(None) }
     }
 
@@ -224,7 +211,8 @@ impl Judged {
             Verdict::Revoked(refused) => {
                 if self.quic.close_reason().is_none() {
                     *self.revoked.lock().unwrap_or_else(PoisonError::into_inner) = Some(refused);
-                    self.quic.close(VarInt::from_u64(BLOCKED).unwrap_or(VarInt::MAX), &[]);
+                    let code = Refusal::Revoked.code().unwrap_or(u64::from(DONE));
+                    self.quic.close(VarInt::from_u64(code).unwrap_or(VarInt::MAX), &[]);
                 }
             }
         }
@@ -260,8 +248,8 @@ impl Groups {
     }
 }
 
-/// The places of an endpoint: how many connections it holds — those open, those opening, and the TCP
-/// connections of the path — against its ceiling (FR-013). Each is held by a [`Place`] and given back
+/// The places of an endpoint: how many connections it holds — those open and those opening — against
+/// its ceiling (FR-013). Each is held by a [`Place`] and given back
 /// when it goes, so the count can be neither lost nor doubled.
 pub(crate) struct Places {
     /// The ceiling.
@@ -320,7 +308,7 @@ enum Closing {
 /// closed it on this end.
 struct Link {
     /// The QUIC connection.
-    quic: quinn::Connection,
+    quic: Quic,
     /// Where it is.
     at: At,
     /// Who closed it on this end.
@@ -395,14 +383,8 @@ struct Live {
     message: usize,
     /// The opening deadline, for the tag of an accepted stream.
     opening: Duration,
-    /// The internal stream of the negotiation, held open so it keeps its place among the peer's streams.
-    _internal: (quinn::SendStream, quinn::RecvStream),
     /// The connection's place on the endpoint.
     _place: Place,
-    /// The path's record of a dial.
-    _dialing: Option<path::Dialing>,
-    /// The path's record of the connection.
-    _using: path::Using,
     /// The hold that keeps it judged by the lists.
     _watched: Watched,
 }
@@ -430,29 +412,20 @@ impl std::fmt::Debug for Connection {
     }
 }
 
-/// A measured smoothed round-trip time, rather than QUIC's initial estimate: present only once an
-/// acknowledgement arrived (FR-022).
-fn sampled_rtt(stats: quinn::ConnectionStats) -> Option<Duration> {
-    (stats.frame_rx.acks > 0).then_some(stats.path.rtt)
+/// The IP address and port of the path `quic` uses now, in its plain form, when that path is a direct
+/// one.
+fn selected(quic: &Quic) -> Option<SocketAddr> {
+    quic.paths().iter().filter(|path| path.is_selected()).find_map(|path| match path.remote_addr() {
+        TransportAddr::Ip(remote) => Some(SocketAddr::new(remote.ip().to_canonical(), remote.port())),
+        _ => None,
+    })
 }
 
 impl Connection {
-    /// The connection `opened` as `at`, holding `place` and, for a dialed one, the path's record of the
-    /// dial.
-    fn new(opened: confirm::Opened, at: At, message: usize, opening: Duration, place: Place, dialing: Option<path::Dialing>, using: path::Using) -> Connection {
+    /// The connection `opened` as `at`, holding `place`.
+    fn new(opened: admit::Opened, at: At, message: usize, opening: Duration, place: Place) -> Connection {
         let link = Arc::new(Link { quic: opened.quic, at, closing: Mutex::new(None), judged: opened.judged });
-        let live = Live {
-            link,
-            peer: opened.peer,
-            version: opened.version,
-            message,
-            opening,
-            _internal: opened.internal,
-            _place: place,
-            _dialing: dialing,
-            _using: using,
-            _watched: opened.watched,
-        };
+        let live = Live { link, peer: opened.peer, version: opened.version, message, opening, _place: place, _watched: opened.watched };
         Connection { live: Arc::new(live) }
     }
 
@@ -467,18 +440,18 @@ impl Connection {
         &self.live.peer
     }
 
-    /// The IP address and port the other end speaks from, in its plain form.
-    pub fn remote(&self) -> SocketAddr {
-        let remote = self.live.link.quic.remote_address();
-        SocketAddr::new(remote.ip().to_canonical(), remote.port())
+    /// The IP address and port the other end speaks from now, in its plain form; `None` while no direct
+    /// path is in use.
+    pub fn remote(&self) -> Option<SocketAddr> {
+        selected(&self.live.link.quic)
     }
 
-    /// This connection's measured smoothed round-trip time; absent before the first measurement.
+    /// The smoothed round-trip time of the path in use now.
     pub fn rtt(&self) -> Option<Duration> {
-        sampled_rtt(self.live.link.quic.stats())
+        self.live.link.quic.paths().iter().find(|path| path.is_selected()).map(|path| path.rtt())
     }
 
-    /// The version the negotiation agreed: the newest both ends speak.
+    /// The version the handshake agreed: the newest both ends speak.
     pub fn version(&self) -> u16 {
         self.live.version
     }

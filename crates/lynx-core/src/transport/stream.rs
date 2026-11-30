@@ -14,7 +14,7 @@
 
 use std::sync::Arc;
 
-use quinn::{RecvStream, SendStream, VarInt};
+use iroh::endpoint::{RecvStream, SendStream, VarInt};
 
 use super::{Error, Link, Op, DONE, TOO_LONG};
 
@@ -116,8 +116,8 @@ impl Receiver {
             if let Some(message) = self.take()? {
                 return Ok(Some(message));
             }
-            match self.recv.read_chunk(CHUNK, true).await {
-                Ok(Some(chunk)) => self.read.extend_from_slice(&chunk.bytes),
+            match self.recv.read_chunk(CHUNK).await {
+                Ok(Some(chunk)) => self.read.extend_from_slice(&chunk),
                 Ok(None) if self.read.is_empty() => return Ok(None),
                 Ok(None) => return Err(Error::Cut { at: self.link.at }),
                 Err(error) => return Err(failed(&self.link, Op::Receive, error)),

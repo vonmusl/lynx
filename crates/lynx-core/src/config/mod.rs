@@ -13,16 +13,15 @@ mod toml;
 use std::net::{Ipv6Addr, SocketAddr};
 use std::time::Duration;
 
-use crate::cert::ValidityCheck;
 use crate::lists::Lists;
 use crate::tls::Credentials;
 
-/// The port an endpoint listens on by default, UDP and TCP. Only a fallback: every endpoint may listen
+/// The port an endpoint listens on by default. Only a fallback: every endpoint may listen
 /// on a port of its own, and the recommended practice is for each project built on lynx — or each node
 /// — to choose a random port as its convention.
 pub const DEFAULT_PORT: u16 = 7523;
 
-/// The most versions an offer, or a refusal, of the negotiation carries.
+/// The most versions a dialing end offers.
 pub const VERSIONS: usize = 16;
 
 /// The receive windows of a connection: what the peer may have sent and this end not yet read.
@@ -41,23 +40,33 @@ impl Default for Window {
     }
 }
 
-/// How a connection's path is kept alive (spec 004, FR-015).
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
-pub enum KeepAlive {
-    /// An interval that adapts to the NAT on each path: 25 s, falling to 15 s when a path's NAT forgets
-    /// sooner. The default.
-    #[default]
-    Adaptive,
-    /// A fixed interval.
-    Fixed(Duration),
-    /// No signs of life from the endpoint: the application keeps its connections alive itself.
-    Off,
+/// The public table — the Mainline distributed table — as an endpoint uses it (spec 004, FR-025,
+/// FR-026).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Table {
+    /// Whether the endpoint publishes its addresses in the table and looks peers up there; on by
+    /// default. Off, it publishes nothing and looks nothing up.
+    pub enabled: bool,
+    /// The table's nodes to enter it by, as `host:port`; none — the default — means the table's
+    /// customary entry nodes.
+    pub bootstrap: Vec<String>,
 }
+
+impl Default for Table {
+    /// The table on, entered by its customary nodes.
+    fn default() -> Table {
+        Table { enabled: true, bootstrap: Vec::new() }
+    }
+}
+
+/// The transport's heartbeat: every connection, and each of its paths, hears from the endpoint this
+/// often (spec 004, FR-015), so the idle time must be longer.
+pub const HEARTBEAT: Duration = Duration::from_secs(5);
 
 /// The endpoint's options. Every one has a recommended default ([`Options::default`]).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Options {
-    /// Where the endpoint listens, UDP and TCP; `[::]:7523` by default (every address of the host).
+    /// Where the endpoint listens; `[::]:7523` by default (every address of the host).
     pub listen: SocketAddr,
     /// The application protocol both ends name; `lynx` by default.
     pub alpn: Vec<u8>,
@@ -65,31 +74,25 @@ pub struct Options {
     pub versions: Vec<u16>,
     /// The TLS group number of the hybrid key exchange; the private-use 0xFE31 by default.
     pub group: u16,
-    /// How the validity of certificates is checked; the host's clock by default.
-    pub validity: ValidityCheck,
     /// The ceiling of one message on a stream; 4 MiB by default.
     pub message: usize,
-    /// The connections the endpoint holds, those opening and the TCP ones of the path included; 64 by
-    /// default.
+    /// The connections the endpoint holds, those opening included; 64 by default.
     pub connections: usize,
-    /// The streams the peer may keep open at once on one connection, the internal one apart; 16 by
-    /// default.
+    /// The streams the peer may keep open at once on one connection, admission's apart; 16 by default.
     pub streams: u8,
     /// The bytes of datagrams received and not yet taken a connection holds; 1 MiB by default.
     pub datagrams: usize,
     /// The receive windows.
     pub window: Window,
-    /// The time to dial or accept: the handshake, the checks and the negotiation; 10 s by default.
+    /// The time to dial or accept: the handshake and admission; 10 s by default.
     pub opening: Duration,
-    /// With nothing received for this long, a connection ends; 30 s by default.
+    /// With nothing received for this long, a connection ends; 30 s by default, and always longer than
+    /// the [`HEARTBEAT`].
     pub idle: Duration,
-    /// How paths are kept alive; adaptive by default.
-    pub keep_alive: KeepAlive,
-    /// With no packet from the peer for this long after dialing, the packets go by TCP too; 1 s by
-    /// default.
-    pub fallback: Duration,
-    /// On TCP, how often a dialing end tries UDP again; 60 s by default.
-    pub probe: Duration,
+    /// The public table.
+    pub table: Table,
+    /// Whether the endpoint asks the local router to map its port; on by default (spec 004, FR-027).
+    pub port_mapping: bool,
 }
 
 impl Default for Options {
@@ -100,7 +103,6 @@ impl Default for Options {
             alpn: b"lynx".to_vec(),
             versions: vec![1],
             group: crate::tls::DEFAULT_GROUP,
-            validity: ValidityCheck::HostClock,
             message: 4 * 1024 * 1024,
             connections: 64,
             streams: 16,
@@ -108,9 +110,8 @@ impl Default for Options {
             window: Window::default(),
             opening: Duration::from_secs(10),
             idle: Duration::from_secs(30),
-            keep_alive: KeepAlive::Adaptive,
-            fallback: Duration::from_secs(1),
-            probe: Duration::from_secs(60),
+            table: Table::default(),
+            port_mapping: true,
         }
     }
 }
@@ -168,15 +169,16 @@ impl Options {
         if self.window.connection == 0 || self.window.stream == 0 {
             return invalid("endpoint.windows", format!("{:?}", self.window), "a window of at least one byte");
         }
-        for (path, duration) in [("endpoint.timing.opening", self.opening), ("endpoint.timing.idle", self.idle), ("endpoint.timing.fallback", self.fallback), ("endpoint.timing.probe", self.probe)] {
-            if duration.is_zero() {
-                return invalid(path, "0s".to_string(), "some time, not none");
-            }
+        if self.opening.is_zero() {
+            return invalid("endpoint.timing.opening", "0s".to_string(), "some time, not none");
         }
-        if let KeepAlive::Fixed(interval) = self.keep_alive
-            && (interval.is_zero() || interval >= self.idle)
-        {
-            return invalid("endpoint.timing.keep-alive", format!("{interval:?}"), "more than zero and less than the idle time");
+        if self.idle <= HEARTBEAT {
+            return invalid("endpoint.timing.idle", format!("{:?}", self.idle), "longer than the transport's heartbeat of 5 s");
+        }
+        for entry in &self.table.bootstrap {
+            if entry.rsplit_once(':').is_none_or(|(host, port)| host.is_empty() || port.parse::<u16>().is_err()) {
+                return invalid("endpoint.table.bootstrap", entry.clone(), "a host and a port, as host:port");
+            }
         }
         Ok(())
     }
@@ -189,7 +191,7 @@ pub struct Config {
     pub options: Options,
     /// The identity's chain and key.
     pub credentials: Credentials,
-    /// The whitelist and the blacklist, judging validity by `options.validity`.
+    /// The whitelist and the blacklist.
     pub lists: Lists,
 }
 

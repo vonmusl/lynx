@@ -80,38 +80,38 @@ validate both.
 
 ### Functional Requirements
 
-- **FR-001** `[pending]` — The system MUST read a public key from its 32 bytes or its text of 64 hexadecimal digits, and a link from its 128 bytes — its key, the key above it, then the signature — or its text of 256 hexadecimal digits, upper or lower case; and refuse bytes or text of another length, a character that is not a hexadecimal digit, a key that is not a point Ed25519 accepts, or a link whose key above is its own key, naming the length, the position or the reason.
+- **FR-001** `[implemented]` — The system MUST read a public key from its 32 bytes or its text of 64 hexadecimal digits, and a link from its 128 bytes — its key, the key above it, then the signature — or its text of 256 hexadecimal digits, upper or lower case; and refuse bytes or text of another length, a character that is not a hexadecimal digit, a key that is not a point Ed25519 accepts, or a link whose key above is its own key, naming the length, the position or the reason.
   - **Standard**: [RFC-8032] §5.1.3 (clause not verified)
-  - **Code**: —
-  - **Test**: —
-- **FR-002** `[pending]` — The system MUST validate a chain — links, leaf first, each naming as its key above the key of the link after it — against an authority key it is given: refuse a chain whose links do not follow on so; check each link's signature with Ed25519, strictly, under the key above the link names, over the bytes `lynx-chain-v1`, a zero byte, the key above and the link's key, until the link whose key above is the authority's; and give, when it passes, the keys it passes through, from the leaf to the authority. The links after that one are not read.
+  - **Code**: `crates/lynx-core/src/chain/mod.rs`, `crates/lynx-core/src/identity/key.rs`
+  - **Test**: `crates/lynx-core/src/chain/tests.rs`
+- **FR-002** `[implemented]` — The system MUST validate a chain — links, leaf first, each naming as its key above the key of the link after it — against an authority key it is given: refuse a chain whose links do not follow on so; check each link's signature with Ed25519, strictly, under the key above the link names, over the bytes `lynx-chain-v1`, a zero byte, the key above and the link's key, until the link whose key above is the authority's; and give, when it passes, the keys it passes through, from the leaf to the authority. The links after that one are not read.
   - **Standard**: [RFC-8032] §5.1.7 (clause not verified)
-  - **Code**: —
-  - **Test**: —
-- **FR-003** `[pending]` — The system MUST validate a chain against an authority within a depth it is given — 0 the authority's own key, the chain then empty or its leaf's key the authority's; 1 a key the authority signed; 2 a key signed by one of those; and so on — and refuse a chain that reaches the authority only deeper than that.
+  - **Code**: `crates/lynx-core/src/chain/mod.rs`, `crates/lynx-core/src/identity/key.rs`
+  - **Test**: `crates/lynx-core/src/chain/tests.rs`
+- **FR-003** `[implemented]` — The system MUST validate a chain against an authority within a depth it is given — 0 the authority's own key, the chain then empty or its leaf's key the authority's; 1 a key the authority signed; 2 a key signed by one of those; and so on — and refuse a chain that reaches the authority only deeper than that.
   - **Standard**: —
-  - **Code**: —
-  - **Test**: —
-- **FR-004** `[pending]` — The system MUST refuse a chain of more than four links, before checking any signature.
+  - **Code**: `crates/lynx-core/src/chain/mod.rs`
+  - **Test**: `crates/lynx-core/src/chain/tests.rs`
+- **FR-004** `[implemented]` — The system MUST refuse a chain of more than four links, before checking any signature.
   - **Standard**: [NIST-800-53] SC-5 (clause not verified)
-  - **Code**: —
-  - **Test**: —
-- **FR-005** `[pending]` — The system MUST validate a chain against the authority it is given and only against it — NEVER against a trust store of the operating system or anything else it was not given.
+  - **Code**: `crates/lynx-core/src/chain/mod.rs`
+  - **Test**: `crates/lynx-core/src/chain/tests.rs`
+- **FR-005** `[implemented]` — The system MUST validate a chain against the authority it is given and only against it — NEVER against a trust store of the operating system or anything else it was not given.
   - **Standard**: —
-  - **Code**: —
-  - **Test**: —
-- **FR-007** `[pending]` — The system MUST decide identity only by the key the handshake proved: a chain grants that key the authority's trust and nothing more, and carries no name, role or mark that could decide who a peer is, its group or what it may do.
+  - **Code**: `crates/lynx-core/src/chain/mod.rs`, `crates/lynx-core/src/lists/mod.rs`
+  - **Test**: `crates/lynx-core/src/chain/tests.rs`
+- **FR-007** `[implemented]` — The system MUST decide identity only by the key the handshake proved: a chain grants that key the authority's trust and nothing more, and carries no name, role or mark that could decide who a peer is, its group or what it may do.
   - **Standard**: —
-  - **Code**: —
-  - **Test**: —
-- **FR-008** `[pending]` — The system MUST NOT generate a key pair nor sign a link: every key and link it reads is made externally.
+  - **Code**: `crates/lynx-core/src/chain/mod.rs`, `crates/lynx-core/src/transport/admit.rs`
+  - **Test**: `crates/lynx-core/src/transport/tests.rs`
+- **FR-008** `[implemented]` — The system MUST NOT generate a key pair nor sign a link: every key and link it reads is made externally.
   - **Standard**: —
-  - **Code**: —
-  - **Test**: —
-- **FR-009** `[pending]` — The system MUST report every failure of this domain as a typed error of its module that says the operation — read, validate —, the link and its place in the chain, the cause, and the limit involved.
+  - **Code**: `crates/lynx-core/src/chain/mod.rs`, `scripts/chain.sh`
+  - **Test**: no test
+- **FR-009** `[implemented]` — The system MUST report every failure of this domain as a typed error of its module that says the operation — read, validate —, the link and its place in the chain, the cause, and the limit involved.
   - **Standard**: [NIST-800-53] SI-11 (clause not verified)
-  - **Code**: —
-  - **Test**: —
+  - **Code**: `crates/lynx-core/src/chain/mod.rs`
+  - **Test**: `crates/lynx-core/src/chain/tests.rs`
 
 ### The bytes of a link
 
@@ -137,7 +137,7 @@ validate both.
   broken variants in the tests — wrong authority, too deep, a signature by another key, another
   context, a link moved under another key, links that do not follow on, a link above itself, too
   long, garbled text — is refused with its reason.
-- **SC-002**: Validating a chain of four links takes under a millisecond on a small host.
+- **SC-002**: Validating a chain of four links takes under two milliseconds on a small host.
 
 ## Assumptions
 

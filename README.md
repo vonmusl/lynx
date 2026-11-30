@@ -17,9 +17,9 @@
 
 ## 💡 About
 
-🌐 lynx connects machines directly to one another, wherever they are, and gives each one a stable IPv6 address that nobody assigns: the address is derived from the node's own key. Two nodes that can reach each other open a QUIC connection whose handshake is mutual TLS 1.3, prove their keys to each other, and from then on carry each other's packets under one end-to-end cipher.
+🌐 lynx connects machines directly to one another, wherever they are, and gives each one a stable IPv6 address that nobody assigns: the address is derived from the node's own key. Two nodes that can reach each other open a connection on iroh's protocol — QUIC whose handshake is mutual TLS 1.3 with raw public keys —, prove their keys to each other, and from then on carry each other's packets under one end-to-end cipher.
 
-🧱 Underneath the VPN is a transfer layer that stands on its own as a library: it proves who a peer is, admits or refuses it against a root and a whitelist, and carries bytes and packets between peers. It stores nothing and generates no certificates — an application gives it its configuration and its keys, and keeps them however it sees fit.
+🧱 Underneath the VPN is a transfer layer that stands on its own as a library: it proves who a peer is, admits or refuses it against its network's authorities and a whitelist, and carries bytes and packets between peers. It stores nothing, makes no key and signs nothing — an application gives it its configuration, its key and its chain, and keeps them however it sees fit.
 
 ---
 
@@ -33,11 +33,11 @@
 
 🪪 **The address is the key.** A node's identity is an Ed25519 key. From it come a 120-bit identifier, an IPv6 address — the Unique Local prefix `fd00::/8` followed by those 120 bits — and a version 8 UUID carrying the same bits. The three forms convert into one another without loss, and none can be claimed without the key: every connection checks the address against the key the handshake proved, and every packet's source against its sender.
 
-📜 **Admission is a chain to a root.** Each network has a root, made by its operator with any tool they like. lynx validates the chain a peer presents against that root, under a fixed profile, and admits it according to a whitelist of groups and a signed blacklist that can revoke a node, or a whole branch of the chain, while it is connected.
+📜 **Admission is a chain of keys to a root.** Each network has a root key, made by its operator with any tool they like. A node presents a chain of Ed25519 keys, each signed by the key above it, up to that root or an anchor below it; lynx validates it right after the handshake and admits the node according to a whitelist of groups and a blacklist of keys that can revoke a node, or a whole branch, while it is connected.
 
-🛰️ **Direct paths first.** Peers talk to each other directly over QUIC, falling back to the same connection carried over TCP where UDP is blocked. Relays and NAT traversal are planned, and will carry only the end-to-end cipher: a relay never decrypts what passes through it.
+🛰️ **Direct paths first, no server needed.** Peers talk to each other directly over UDP. A node publishes its addresses in the public Mainline distributed table under a record its key signs, so another can find it knowing only its key, and asks its router to map its port. Relays are planned, and will carry only the end-to-end cipher: a relay never decrypts what passes through it.
 
-🧪 **Inspirations.** From Yggdrasil, lynx takes the idea of an IPv6 address that names a key and a tunnel device that carries it. From iroh, it takes dialing a peer by its key over QUIC and preferring the direct path. Unlike either, lynx admits peers by a chain of certificates to a root the network's operator owns.
+🧪 **Inspirations.** From Yggdrasil, lynx takes the idea of an IPv6 address that names a key and a tunnel device that carries it. From iroh, it takes — and runs on — dialing a peer by its key over QUIC and preferring the direct path. Unlike either, lynx admits peers by a chain of keys to a root the network's operator owns.
 
 ---
 
@@ -45,16 +45,16 @@
 
 | Crate | What it is |
 |---|---|
-| `lynx-net` | The library: identity, chain validation, the whitelist and the blacklist, and the QUIC transport |
+| `lynx-core` | The library: identity, chains of keys, the whitelist and the blacklist, and the transport on iroh |
 | `lynx-vpn` | The VPN, built as the binary `lynx`: the tunnel device, routing between addresses and peers, and the command line |
 
 ---
 
 ## 🔐 Cryptography
 
-🥇 lynx uses Daniel J. Bernstein's primitives and accepts no weaker fallback: ChaCha20-Poly1305 is the only TLS 1.3 suite, the key exchange is the post-quantum hybrid sntrup761 + X25519, signatures and certificates are Ed25519, and hashing and identifiers are BLAKE3. There is no AES (beyond what QUIC itself fixes for its first packets), no RSA, no NIST curve and no TLS before 1.3.
+🥇 lynx uses Daniel J. Bernstein's primitives and accepts no weaker fallback: ChaCha20-Poly1305 is the only TLS 1.3 suite, the key exchange is the post-quantum hybrid sntrup761 + X25519, keys, signatures and the links of a chain are Ed25519, and hashing and identifiers are BLAKE3. There is no AES (beyond what QUIC itself fixes for its first packets), no RSA, no NIST curve and no TLS before 1.3.
 
-> ⚠️ Not every implementation lynx uses has had a public security audit. The sntrup761 implementation, the hybrid key exchange's combiner, the QUIC stack and the BLAKE3 crate are among those without one. Each is recorded, with its safeguard and its migration path, in the *Accepted Deviations* of the specification that uses it. Moving to audited implementations is planned once the first version works.
+> ⚠️ Not every implementation lynx uses has had a public security audit. The sntrup761 implementation, the hybrid key exchange's combiner, iroh and its QUIC stack, and the BLAKE3 crate are among those without one; lynx also carries two small patches of its own to iroh, kept in the open under `patches/`. Each is recorded, with its safeguard and its migration path, in the *Accepted Deviations* of the specification that uses it. Moving to audited implementations is planned once the first version works.
 
 ---
 

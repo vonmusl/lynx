@@ -1,9 +1,9 @@
 //! # Whom an endpoint admits, in which group, and whom it shuts out (spec 003).
 //!
 //! Two plain lists, given by the application. The **whitelist** is a list of groups, each an
-//! authority's certificate — its public part alone —, a depth and a name: depth 0 admits the
-//! authority's own certificate, 1 also what it signed, 2 also what those signed, and so on. A peer is
-//! admitted into the first group its proven chain fits, the path found by signatures. The
+//! authority's public key, a depth and a name: depth 0 admits the authority's own key, 1 also the keys
+//! it signed, 2 also the keys those signed, and so on. A peer is admitted into the first group its
+//! chain fits, for the key its handshake proved (`crate::chain`). The
 //! **blacklist** is a list of Ed25519 public keys: a peer whose path holds one — its own key, or the key
 //! of an authority that really signed on its path — is refused, so blocking an authority shuts out
 //! everything it issued, and blocking a group's authority shuts out the group.
@@ -17,7 +17,7 @@ use std::collections::BTreeSet;
 use std::fmt;
 use std::sync::{Arc, Mutex, PoisonError, RwLock, RwLockReadGuard, Weak};
 
-use crate::cert::{self, Certificate, ValidityCheck};
+use crate::chain::Chain;
 use crate::identity::PublicKey;
 
 /// The name the application gives one group of its whitelist. What a peer admitted in it may do is
@@ -35,8 +35,8 @@ impl fmt::Display for GroupName {
 /// One group of a whitelist: an authority, the depth below it a chain may reach it from, and its name.
 #[derive(Clone, Debug)]
 pub struct Group {
-    /// The authority's certificate.
-    authority: Certificate,
+    /// The authority's key.
+    authority: PublicKey,
     /// How far below the authority a chain may start.
     depth: u8,
     /// The group's name.
@@ -45,7 +45,7 @@ pub struct Group {
 
 impl Group {
     /// The group `name` of the chains that reach `authority` within `depth` signatures.
-    pub fn new(authority: Certificate, depth: u8, name: GroupName) -> Group {
+    pub fn new(authority: PublicKey, depth: u8, name: GroupName) -> Group {
         Group { authority, depth, name }
     }
 
@@ -60,8 +60,8 @@ impl Group {
     }
 
     /// The group's authority.
-    pub fn authority(&self) -> &Certificate {
-        &self.authority
+    pub fn authority(&self) -> PublicKey {
+        self.authority
     }
 }
 
@@ -120,46 +120,42 @@ pub enum Refused {
     /// Its chain fits no group of the whitelist.
     #[error("its chain fits no group of the whitelist")]
     NoGroup,
-    /// A key of its path is on the blacklist: `above` signatures above its own certificate — 0 for its
-    /// own key —, on the path that fit `group`.
-    #[error("the key of node {}, {above} signature(s) above its own certificate on its path in {group}, is on the blacklist", key.id())]
+    /// A key of its path is on the blacklist: `above` signatures above its own key — 0 for its own
+    /// key —, on the path that fit `group`.
+    #[error("the key of node {}, {above} signature(s) above its own key on its path in {group}, is on the blacklist", key.id())]
     Blocked {
         /// The group its chain fit.
         group: GroupName,
-        /// How far above the peer's own certificate the blocked key signed.
+        /// How far above the peer's own key the blocked key signed.
         above: u8,
         /// The blocked key.
         key: PublicKey,
     },
 }
 
-/// The two lists and the validity rule at one moment.
+/// The two lists at one moment.
 #[derive(Clone, Default)]
 struct State {
     /// The whitelist.
     white: Whitelist,
     /// The blacklist.
     black: Blacklist,
-    /// How the validity of a chain's certificates is checked.
-    validity: ValidityCheck,
 }
 
 impl State {
-    /// The first group `chain` fits, and the keys of its path there, the peer's own first; or
-    /// [`Refused::NoGroup`].
-    fn fits(&self, chain: &[Certificate]) -> Result<(GroupName, Vec<PublicKey>), Refused> {
+    /// The first group `chain` fits for `leaf`, and the keys of its path there, the peer's own first;
+    /// or [`Refused::NoGroup`].
+    fn fits(&self, leaf: &PublicKey, chain: &Chain) -> Result<(GroupName, Vec<PublicKey>), Refused> {
         self.white
             .groups
             .iter()
-            .find_map(|group| {
-                cert::validate(chain, &group.authority, group.depth, &self.validity).ok().map(|path| (group.name, path.keys().to_vec()))
-            })
+            .find_map(|group| chain.validate(leaf, &group.authority, group.depth).ok().map(|path| (group.name, path.keys().to_vec())))
             .ok_or(Refused::NoGroup)
     }
 
-    /// The group `chain` is admitted in — it fits one, and no key of its path there is blocked.
-    fn admit(&self, chain: &[Certificate]) -> Result<GroupName, Refused> {
-        let (group, keys) = self.fits(chain)?;
+    /// The group `chain` admits `leaf` in — it fits one, and no key of its path there is blocked.
+    fn admit(&self, leaf: &PublicKey, chain: &Chain) -> Result<GroupName, Refused> {
+        let (group, keys) = self.fits(leaf, chain)?;
         match keys.iter().enumerate().find(|(_, key)| self.black.contains(key)) {
             Some((above, key)) => Err(Refused::Blocked { group, above: u8::try_from(above).unwrap_or(u8::MAX), key: *key }),
             None => Ok(group),
@@ -179,11 +175,13 @@ pub(crate) enum Verdict {
 /// What a connection does with a verdict on it.
 pub(crate) type OnVerdict = Box<dyn Fn(Verdict) + Send + Sync>;
 
-/// One open connection under the lists: the chain its peer proved, the group it was admitted in —
-/// none once revoked, for good —, and what it does with a verdict.
+/// One open connection under the lists: the key its peer proved and the chain it presented, the group it
+/// was admitted in — none once revoked, for good —, and what it does with a verdict.
 struct Watch {
-    /// The chain the peer proved.
-    chain: Vec<Certificate>,
+    /// The key the peer proved.
+    leaf: PublicKey,
+    /// The chain it presented.
+    chain: Chain,
     /// The group it is in; `None` once revoked.
     group: Mutex<Option<GroupName>>,
     /// What the connection does with a verdict.
@@ -197,7 +195,7 @@ impl Watch {
         let Some(was) = *group else {
             return;
         };
-        match state.admit(&self.chain) {
+        match state.admit(&self.leaf, &self.chain) {
             Err(refused) => {
                 *group = None;
                 (self.on)(Verdict::Revoked(refused));
@@ -240,9 +238,9 @@ impl fmt::Debug for Lists {
 }
 
 impl Lists {
-    /// The lists `white` and `black`, judging validity by `validity`.
-    pub fn new(white: Whitelist, black: Blacklist, validity: ValidityCheck) -> Lists {
-        Lists(Arc::new(Shared { state: RwLock::new(State { white, black, validity }), watches: Mutex::new(Vec::new()) }))
+    /// The lists `white` and `black`.
+    pub fn new(white: Whitelist, black: Blacklist) -> Lists {
+        Lists(Arc::new(Shared { state: RwLock::new(State { white, black }), watches: Mutex::new(Vec::new()) }))
     }
 
     /// The lists as they are now.
@@ -288,25 +286,19 @@ impl Lists {
         self.change(|state| state.black = black);
     }
 
-    /// The group `chain` fits by the whitelist alone: what the handshake checks before the peer has
-    /// proven its key.
-    pub(crate) fn fits(&self, chain: &[Certificate]) -> Result<GroupName, Refused> {
-        self.state().fits(chain).map(|(group, _)| group)
+    /// The group the lists, as they are now, admit the peer that proved `leaf` and presented `chain`
+    /// in, or why not.
+    pub fn admit(&self, leaf: &PublicKey, chain: &Chain) -> Result<GroupName, Refused> {
+        self.state().admit(leaf, chain)
     }
 
-    /// The group the lists, as they are now, admit `chain` in — the peer's certificate first, then the
-    /// authorities above it, in any order —, or why not.
-    pub fn admit(&self, chain: &[Certificate]) -> Result<GroupName, Refused> {
-        self.state().admit(chain)
-    }
-
-    /// Admits the connection whose peer proved `chain`, under the lists as they are, and watches it:
-    /// the group it is admitted in, and the hold that keeps it judged at every change, which calls `on`
-    /// with each verdict.
-    pub(crate) fn watch(&self, chain: Vec<Certificate>, on: OnVerdict) -> Result<(Watched, GroupName), Refused> {
+    /// Admits the connection whose peer proved `leaf` and presented `chain`, under the lists as they
+    /// are, and watches it: the group it is admitted in, and the hold that keeps it judged at every
+    /// change, which calls `on` with each verdict.
+    pub(crate) fn watch(&self, leaf: PublicKey, chain: Chain, on: OnVerdict) -> Result<(Watched, GroupName), Refused> {
         let mut watches = self.0.watches.lock().unwrap_or_else(PoisonError::into_inner);
-        let group = self.state().admit(&chain)?;
-        let watch = Arc::new(Watch { chain, group: Mutex::new(Some(group)), on });
+        let group = self.state().admit(&leaf, &chain)?;
+        let watch = Arc::new(Watch { leaf, chain, group: Mutex::new(Some(group)), on });
         watches.retain(|watch| watch.strong_count() > 0);
         watches.push(Arc::downgrade(&watch));
         Ok((Watched { _watch: watch }, group))

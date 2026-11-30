@@ -35,7 +35,7 @@
   NEEDS CLARIFICATION and is resolved in research.md.
 -->
 
-**Crates affected**: [lynx-net · lynx-vpn]
+**Crates affected**: [lynx-core · lynx-vpn]
 
 **New dependencies**: [none, or the package and the reason — performance, reliability or simplicity, with the measured gain; whether it has a public security audit]
 

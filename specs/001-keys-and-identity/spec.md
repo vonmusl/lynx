@@ -104,42 +104,42 @@ display and debug, and see no key bytes.
 
 ### Functional Requirements
 
-- **FR-001** `[pending]` — The system MUST draw every random byte its own modules and its TLS handshake use from the generator the application supplies through lynx's randomness interface, and from no other source — the transport's internal draws being the written exception of `specs/004-transport` (AD-06) —; and MUST ship an implementation of that interface over the operating system's generator.
+- **FR-001** `[implemented]` — The system MUST draw every random byte its own modules and its TLS handshake use from the generator the application supplies through lynx's randomness interface, and from no other source — the transport's internal draws being the written exception of `specs/004-transport` (AD-06) —; and MUST ship an implementation of that interface over the operating system's generator.
   - **Standard**: [RFC-4086] §3 (clause not verified)
-  - **Code**: —
-  - **Test**: —
-- **FR-002** `[pending]` — The system MUST fail the operation that needed random bytes, with an error, when the generator fails to provide them, and NEVER fall back to another source or invent bytes.
+  - **Code**: `crates/lynx-core/src/random/mod.rs`, `crates/lynx-core/src/tls/mod.rs`, `crates/lynx-core/src/tls/kx.rs`
+  - **Test**: `crates/lynx-core/src/random/mod.rs`, `crates/lynx-core/src/tls/tests.rs`, `crates/lynx-core/src/tls/kx/tests.rs`
+- **FR-002** `[implemented]` — The system MUST fail the operation that needed random bytes, with an error, when the generator fails to provide them, and NEVER fall back to another source or invent bytes.
   - **Standard**: [RFC-4086] §3 (clause not verified)
-  - **Code**: —
-  - **Test**: —
-- **FR-003** `[pending]` — The system MUST accept the private key of an identity from the application as an Ed25519 key in PKCS #8, in DER or in PEM, or as its 32-byte seed; refuse a key of any other algorithm, of another length or malformed, saying why; and give its public key.
+  - **Code**: `crates/lynx-core/src/random/mod.rs`, `crates/lynx-core/src/tls/kx.rs`
+  - **Test**: `crates/lynx-core/src/random/mod.rs`, `crates/lynx-core/src/tls/kx/tests.rs`
+- **FR-003** `[implemented]` — The system MUST accept the private key of an identity from the application as an Ed25519 key in PKCS #8, in DER or in PEM, or as its 32-byte seed; refuse a key of any other algorithm, of another length or malformed, saying why; and give its public key.
   - **Standard**: [RFC-8032] §5.1.5 · [RFC-5958] §2 · [RFC-7468] §10 (clause not verified)
-  - **Code**: —
-  - **Test**: —
-- **FR-004** `[pending]` — The system MUST wipe from memory every private key and every seed it holds when they cease to exist, every copy included, and NEVER write them through display or debug formatting.
+  - **Code**: `crates/lynx-core/src/identity/key.rs`, `crates/lynx-core/src/tls/mod.rs`
+  - **Test**: `crates/lynx-core/src/identity/key.rs`
+- **FR-004** `[implemented]` — The system MUST wipe from memory every private key and every seed it holds when they cease to exist, every copy included, and NEVER write them through display or debug formatting.
   - **Standard**: [NIST-800-57] §8.3.4 (clause not verified)
-  - **Code**: —
-  - **Test**: —
-- **FR-005** `[pending]` — The system MUST give, from every Ed25519 public key, a 120-bit identifier: the first 120 bits of the BLAKE3 hash, under a context of lynx's own, of the 32 bytes of the key — computable by whoever holds only the public key, and the same on every machine.
+  - **Code**: `crates/lynx-core/src/identity/key.rs`, `crates/lynx-core/src/tls/mod.rs`
+  - **Test**: `crates/lynx-core/src/identity/key.rs`
+- **FR-005** `[implemented]` — The system MUST give, from every Ed25519 public key, a 120-bit identifier: the first 120 bits of the BLAKE3 hash, under a context of lynx's own, of the 32 bytes of the key — computable by whoever holds only the public key, and the same on every machine.
   - **Standard**: [BLAKE3] §2.6 (clause not verified)
-  - **Code**: —
-  - **Test**: —
-- **FR-006** `[pending]` — The system MUST give, from every identifier, its IPv6 address: the octet `fd` followed by the 120 bits of the identifier, in order; and from every address in fd00::/8, the identifier it carries; refusing an address outside that range.
+  - **Code**: `crates/lynx-core/src/identity/mod.rs`
+  - **Test**: `crates/lynx-core/src/identity/mod.rs`
+- **FR-006** `[implemented]` — The system MUST give, from every identifier, its IPv6 address: the octet `fd` followed by the 120 bits of the identifier, in order; and from every address in fd00::/8, the identifier it carries; refusing an address outside that range.
   - **Standard**: [RFC-4193] §3.1 · [RFC-4291] §2.2 (clause not verified)
-  - **Code**: —
-  - **Test**: —
-- **FR-007** `[pending]` — The system MUST give, from every identifier, its UUID: a version 8, RFC 9562 variant UUID whose 122 free bits hold the 120 bits of the identifier, in order, around the version and variant bits, followed by two bits of zero; and from every such UUID, the identifier it carries; refusing a UUID of another version or variant, or whose two last free bits are not zero.
+  - **Code**: `crates/lynx-core/src/identity/mod.rs`
+  - **Test**: `crates/lynx-core/src/identity/mod.rs`
+- **FR-007** `[implemented]` — The system MUST give, from every identifier, its UUID: a version 8, RFC 9562 variant UUID whose 122 free bits hold the 120 bits of the identifier, in order, around the version and variant bits, followed by two bits of zero; and from every such UUID, the identifier it carries; refusing a UUID of another version or variant, or whose two last free bits are not zero.
   - **Standard**: [RFC-9562] §5.8 (clause not verified)
-  - **Code**: —
-  - **Test**: —
-- **FR-008** `[pending]` — The system MUST write and read each name in its text form — the address as RFC 4291 text, the UUID as lowercase hyphenated text and as `urn:uuid:` followed by it, the identifier as 30 lowercase hexadecimal digits — and convert between the identifier, the address and the UUID without loss in every direction.
+  - **Code**: `crates/lynx-core/src/identity/mod.rs`
+  - **Test**: `crates/lynx-core/src/identity/mod.rs`
+- **FR-008** `[implemented]` — The system MUST write and read each name in its text form — the address as RFC 4291 text, the UUID as lowercase hyphenated text and as `urn:uuid:` followed by it, the identifier as 30 lowercase hexadecimal digits — and convert between the identifier, the address and the UUID without loss in every direction.
   - **Standard**: [RFC-4291] §2.2 · [RFC-9562] §4 (clause not verified)
-  - **Code**: —
-  - **Test**: —
-- **FR-009** `[pending]` — The system MUST report every failure of this domain as a typed error of its module that says the operation — draw, read, derive, convert —, on what, the cause, and the limit or value involved.
+  - **Code**: `crates/lynx-core/src/identity/mod.rs`
+  - **Test**: `crates/lynx-core/src/identity/mod.rs`
+- **FR-009** `[implemented]` — The system MUST report every failure of this domain as a typed error of its module that says the operation — draw, read, derive, convert —, on what, the cause, and the limit or value involved.
   - **Standard**: [NIST-800-53] SI-11 (clause not verified)
-  - **Code**: —
-  - **Test**: —
+  - **Code**: `crates/lynx-core/src/identity/mod.rs`
+  - **Test**: `crates/lynx-core/src/identity/mod.rs`, `crates/lynx-core/src/identity/key.rs`
 
 ### The three names of a node
 

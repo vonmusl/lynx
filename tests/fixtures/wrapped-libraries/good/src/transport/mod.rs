@@ -1,2 +1,2 @@
-//! The transport may name quinn.
-use quinn::Endpoint;
+//! The transport may name iroh.
+use iroh::Endpoint;

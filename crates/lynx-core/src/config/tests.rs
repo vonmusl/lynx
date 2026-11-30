@@ -1,22 +1,23 @@
 //! The tests of the configuration: the defaults, validation, and the TOML form (spec 005).
 
-use std::time::{Duration, UNIX_EPOCH};
+use std::time::Duration;
 
 use super::*;
-use crate::cert::tests::certs_dir;
+use crate::chain::tests::{key, text};
 
-/// The PEM text of the throwaway file `name`.
-fn pem(name: &str) -> String {
-    std::fs::read_to_string(certs_dir().join(name)).unwrap()
+/// The chain of the throwaway node `name` as a TOML array of its links' texts.
+fn chain_array(name: &str) -> String {
+    let links: Vec<String> = text(&format!("{name}.chain")).lines().map(|line| format!("\"{}\"", line.trim())).collect();
+    format!("[{}]", links.join(", "))
 }
 
 /// A TOML configuration with `endpoint` as its `[endpoint]` section and `extra` appended.
 fn toml_with(endpoint: &str, extra: &str) -> String {
     format!(
-        "{endpoint}\n[identity]\nkey = '''\n{}'''\nchain = '''\n{}'''\n\n[[whitelist]]\nname = 0\ndepth = 2\nauthority = '''\n{}'''\n{extra}",
-        pem("node-a.key.pem"),
-        pem("node-a.chain.pem"),
-        pem("root.pem")
+        "{endpoint}\n[identity]\nkey = '''\n{}'''\nchain = {}\n\n[[whitelist]]\nname = 0\ndepth = 2\nauthority = \"{}\"\n{extra}",
+        text("node-a.key.pem"),
+        chain_array("node-a"),
+        key("root")
     )
 }
 
@@ -29,12 +30,11 @@ fn the_defaults_are_the_recommended_ones() {
     assert_eq!(options.alpn, b"lynx");
     assert_eq!(options.versions, vec![1]);
     assert_eq!(options.group, 0xFE31);
-    assert_eq!(options.validity, ValidityCheck::HostClock);
     assert_eq!(options.message, 4 * 1024 * 1024);
     assert_eq!((options.connections, options.streams), (64, 16));
-    assert_eq!(options.keep_alive, KeepAlive::Adaptive);
     assert_eq!((options.opening, options.idle), (Duration::from_secs(10), Duration::from_secs(30)));
-    assert_eq!((options.fallback, options.probe), (Duration::from_secs(1), Duration::from_secs(60)));
+    assert_eq!(options.table, Table { enabled: true, bootstrap: Vec::new() });
+    assert!(options.port_mapping);
     assert!(options.validate().is_ok());
 }
 
@@ -46,8 +46,8 @@ fn options_out_of_bounds_are_refused_with_their_path() {
         (Options { versions: vec![1, 1], ..Options::default() }, "endpoint.versions"),
         (Options { streams: 0, ..Options::default() }, "endpoint.limits.streams"),
         (Options { connections: 0, ..Options::default() }, "endpoint.limits.connections"),
-        (Options { idle: Duration::ZERO, ..Options::default() }, "endpoint.timing.idle"),
-        (Options { keep_alive: KeepAlive::Fixed(Duration::from_secs(60)), ..Options::default() }, "endpoint.timing.keep-alive"),
+        (Options { idle: Duration::from_secs(5), ..Options::default() }, "endpoint.timing.idle"),
+        (Options { table: Table { enabled: true, bootstrap: vec!["no-port".to_string()] }, ..Options::default() }, "endpoint.table.bootstrap"),
     ];
     for (options, expected) in cases {
         match options.validate() {
@@ -61,15 +61,13 @@ fn options_out_of_bounds_are_refused_with_their_path() {
 #[cfg(feature = "toml")]
 #[test]
 fn the_toml_form_gives_the_same_configuration() {
-    let endpoint = "[endpoint]\nlisten = \"127.0.0.1:4000\"\nalpn = \"mine\"\nversions = [2, 1]\ngroup = 0xFE42\nvalidity = { fixed = 2026-01-01T00:00:00Z }\n\n[endpoint.limits]\nmessage = 1024\nconnections = 8\nstreams = 4\ndatagrams = 4096\n\n[endpoint.windows]\nconnection = 65536\nstream = 8192\n\n[endpoint.timing]\nopening = \"5s\"\nidle = \"20s\"\nkeep-alive = \"15s\"\nfallback = \"500ms\"\nprobe = \"2m\"\n";
-    let key_hex: String = crate::cert::tests::one("node-b.pem").public_key().to_bytes().iter().map(|byte| format!("{byte:02x}")).collect();
-    let config = Config::from_toml(&toml_with(endpoint, &format!("\n[blacklist]\nkeys = [\"{key_hex}\"]\n"))).unwrap();
+    let endpoint = "[endpoint]\nlisten = \"127.0.0.1:4000\"\nalpn = \"mine\"\nversions = [2, 1]\ngroup = 0xFE42\nport-mapping = false\n\n[endpoint.table]\nenabled = false\nbootstrap = [\"127.0.0.1:6881\"]\n\n[endpoint.limits]\nmessage = 1024\nconnections = 8\nstreams = 4\ndatagrams = 4096\n\n[endpoint.windows]\nconnection = 65536\nstream = 8192\n\n[endpoint.timing]\nopening = \"5s\"\nidle = \"20s\"\n";
+    let config = Config::from_toml(&toml_with(endpoint, &format!("\n[blacklist]\nkeys = [\"{}\"]\n", key("node-b")))).unwrap();
     let expected = Options {
         listen: "127.0.0.1:4000".parse().unwrap(),
         alpn: b"mine".to_vec(),
         versions: vec![2, 1],
         group: 0xFE42,
-        validity: ValidityCheck::Fixed(UNIX_EPOCH + Duration::from_secs(1_767_225_600)),
         message: 1024,
         connections: 8,
         streams: 4,
@@ -77,14 +75,13 @@ fn the_toml_form_gives_the_same_configuration() {
         window: Window { connection: 65536, stream: 8192 },
         opening: Duration::from_secs(5),
         idle: Duration::from_secs(20),
-        keep_alive: KeepAlive::Fixed(Duration::from_secs(15)),
-        fallback: Duration::from_millis(500),
-        probe: Duration::from_secs(120),
+        table: Table { enabled: false, bootstrap: vec!["127.0.0.1:6881".to_string()] },
+        port_mapping: false,
     };
     assert_eq!(config.options, expected);
     assert_eq!(config.credentials.id(), crate::tls::tests::credentials("node-a").id());
     assert_eq!(config.lists.whitelist().groups().len(), 1);
-    assert!(config.lists.blacklist().contains(&crate::cert::tests::one("node-b.pem").public_key()));
+    assert!(config.lists.blacklist().contains(&key("node-b")));
 }
 
 /// FR-003, FR-004: a TOML text with only what has no default takes every recommended default.
@@ -115,7 +112,7 @@ fn an_unknown_key_is_refused() {
 #[test]
 fn an_incomplete_or_mismatched_configuration_is_refused() {
     assert!(matches!(Config::from_toml("[endpoint]\n"), Err(Error::Toml { .. })));
-    let mismatched = toml_with("", "").replace(&pem("node-a.key.pem"), &pem("node-b.key.pem"));
+    let mismatched = toml_with("", "").replace(&text("node-a.key.pem"), &text("node-b.key.pem"));
     assert!(matches!(Config::from_toml(&mismatched), Err(Error::Invalid { path: "identity", .. })));
     let bad_key = toml_with("", "\n[blacklist]\nkeys = [\"zz\"]\n");
     assert!(matches!(Config::from_toml(&bad_key), Err(Error::Invalid { path: "blacklist.keys", .. })));
@@ -128,9 +125,9 @@ fn an_incomplete_or_mismatched_configuration_is_refused() {
 #[test]
 fn the_configuration_never_shows_its_key() {
     let config = Config::from_toml(&toml_with("", "")).unwrap();
-    let text = format!("{config:?}");
-    assert!(!text.contains("PRIVATE KEY"));
-    let key = pem("node-a.key.pem");
+    let shown = format!("{config:?}");
+    assert!(!shown.contains("PRIVATE KEY"));
+    let key = text("node-a.key.pem");
     let body: String = key.lines().nth(1).unwrap().chars().take(16).collect();
-    assert!(!text.contains(&body));
+    assert!(!shown.contains(&body));
 }

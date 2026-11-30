@@ -66,6 +66,10 @@ design questionnaire are cited as Q1 to Q9 of this rework.
   dialing end offers its versions newest first — the first as the dial's ALPN, the rest through
   `ConnectOptions::with_additional_alpns`; the agreed version is read from `Connection::alpn`.
 - **Rationale**: FR-005 (Q5); TLS refuses a disjoint offer before any stream.
+- **Observed**: the accepting end refuses with TLS's `no_application_protocol` alert, but the
+  transport does not always pass that alert on to the dialing end, which then learns of the refusal
+  only at its opening deadline. The accepting end's refusal is what the tests hold; the dialing end's
+  late answer is a behaviour of the transport to raise upstream.
 
 ## R7 — Limits
 
@@ -123,7 +127,10 @@ design questionnaire are cited as Q1 to Q9 of this rework.
 - **Rationale**: the maintainer's decision: the transport proves raw Ed25519 keys, so the chain need be
   nothing more. X.509 parsing, `rustls-webpki` and the SHA-256 of key identifiers leave with it.
 - **Alternatives**: X.509 certificates (the first design); an expiry in each link (validity left to
-  revocation through the blacklist, Assumptions of 002).
+  revocation through the blacklist, Assumptions of 002); ring's Ed25519, faster but not strict.
+- **Measured**: a chain of four links validates in about 1.3 ms on a Raspberry Pi 4 — some 330 µs per
+  strict verification, in pure Rust —, once per connection, beside a hybrid handshake that costs far
+  more; 002 SC-002 holds it under two milliseconds.
 
 ## R12 — Dependencies and the lock
 

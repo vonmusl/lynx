@@ -2,7 +2,8 @@
 //!
 //! TOML is the format lynx suggests for configuration kept in files. The application reads the file —
 //! or decrypts it, or receives it — and hands lynx the text: this module opens no file, reads no
-//! environment variable and resolves no path. Keys and certificates are PEM text inside it. Every
+//! environment variable and resolves no path. The identity key is PEM text inside it, the other keys
+//! and the links hexadecimal text. Every
 //! option of `[endpoint]` may be left out and takes its recommended default; `[identity]` and at least
 //! one `[[whitelist]]` group are required. An unknown key, a value of the wrong type or malformed text
 //! is refused, naming where.
@@ -13,7 +14,11 @@
 //! alpn = "lynx"
 //! versions = [1]
 //! group = 0xFE31
-//! validity = "host-clock"      # or { fixed = 2026-01-01T00:00:00Z }
+//! port-mapping = true
+//!
+//! [endpoint.table]
+//! enabled = true
+//! bootstrap = []               # or ["host:port", …]
 //!
 //! [endpoint.limits]
 //! message = 4194304
@@ -28,31 +33,28 @@
 //! [endpoint.timing]
 //! opening = "10s"
 //! idle = "30s"
-//! keep-alive = "adaptive"      # or a duration, or "off"
-//! fallback = "1s"
-//! probe = "60s"
 //!
 //! [identity]
 //! key = "-----BEGIN PRIVATE KEY-----\n…"
-//! chain = "-----BEGIN CERTIFICATE-----\n…"
+//! chain = ["<256 hexadecimal digits of the leaf's link>", "<… of the link above it>"]
 //!
 //! [[whitelist]]
 //! name = 0
 //! depth = 2
-//! authority = "-----BEGIN CERTIFICATE-----\n…"
+//! authority = "<64 hexadecimal digits of the authority's Ed25519 public key>"
 //!
 //! [blacklist]
 //! keys = ["<64 hexadecimal digits of an Ed25519 public key>"]
 //! ```
 
 use std::net::SocketAddr;
-use std::time::{Duration, SystemTime, UNIX_EPOCH};
+use std::time::Duration;
 
 use serde::Deserialize;
 use zeroize::Zeroizing;
 
-use super::{Config, Error, KeepAlive, Options, Window};
-use crate::cert::{Certificate, ValidityCheck};
+use super::{Config, Error, Options, Table, Window};
+use crate::chain::{Chain, Link};
 use crate::identity::{IdentityKey, PublicKey};
 use crate::lists::{Blacklist, Group, GroupName, Lists, Whitelist};
 use crate::tls::Credentials;
@@ -75,7 +77,7 @@ struct File {
 
 /// `[endpoint]`.
 #[derive(Deserialize, Default)]
-#[serde(deny_unknown_fields)]
+#[serde(deny_unknown_fields, rename_all = "kebab-case")]
 struct Endpoint {
     /// Where to listen.
     listen: Option<String>,
@@ -85,8 +87,11 @@ struct Endpoint {
     versions: Option<Vec<u16>>,
     /// The hybrid's group number.
     group: Option<u16>,
-    /// The validity check.
-    validity: Option<Validity>,
+    /// Whether to ask the router for a port mapping.
+    port_mapping: Option<bool>,
+    /// `[endpoint.table]`.
+    #[serde(default)]
+    table: TableEntry,
     /// `[endpoint.limits]`.
     #[serde(default)]
     limits: Limits,
@@ -98,17 +103,14 @@ struct Endpoint {
     timing: Timing,
 }
 
-/// The validity check: `"host-clock"`, or `{ fixed = <datetime> }`.
-#[derive(Deserialize)]
-#[serde(untagged)]
-enum Validity {
-    /// A word: `host-clock`.
-    Word(String),
-    /// A fixed instant.
-    Fixed {
-        /// The instant, as a TOML datetime.
-        fixed: ::toml::value::Datetime,
-    },
+/// `[endpoint.table]`.
+#[derive(Deserialize, Default)]
+#[serde(deny_unknown_fields)]
+struct TableEntry {
+    /// Whether the table is used.
+    enabled: Option<bool>,
+    /// Its entry nodes.
+    bootstrap: Option<Vec<String>>,
 }
 
 /// `[endpoint.limits]`.
@@ -143,12 +145,6 @@ struct Timing {
     opening: Option<String>,
     /// The idle time.
     idle: Option<String>,
-    /// The keep-alive.
-    keep_alive: Option<String>,
-    /// The TCP fallback wait.
-    fallback: Option<String>,
-    /// The UDP probe interval.
-    probe: Option<String>,
 }
 
 /// `[identity]`.
@@ -157,8 +153,9 @@ struct Timing {
 struct Identity {
     /// The PKCS #8 PEM of the key.
     key: String,
-    /// The PEM of the chain, the node's certificate first.
-    chain: String,
+    /// The links of the chain, leaf first, in hexadecimal.
+    #[serde(default)]
+    chain: Vec<String>,
 }
 
 /// One `[[whitelist]]` group.
@@ -169,7 +166,7 @@ struct GroupEntry {
     name: u8,
     /// Its depth.
     depth: u8,
-    /// The PEM of its authority.
+    /// Its authority's public key, in hexadecimal.
     authority: String,
 }
 
@@ -201,31 +198,6 @@ fn duration(path: &'static str, text: &str) -> Result<Duration, Error> {
     }
 }
 
-/// The days from 1970-01-01 to the civil date `year-month-day` (H. Hinnant's algorithm).
-fn days_from_civil(year: i64, month: u32, day: u32) -> i64 {
-    let year = if month <= 2 { year - 1 } else { year };
-    let era = year.div_euclid(400);
-    let year_of_era = year - era * 400;
-    let month = i64::from(month);
-    let day_of_year = (153 * (if month > 2 { month - 3 } else { month + 9 }) + 2) / 5 + i64::from(day) - 1;
-    let day_of_era = year_of_era * 365 + year_of_era / 4 - year_of_era / 100 + day_of_year;
-    era * 146_097 + day_of_era - 719_468
-}
-
-/// The instant a TOML datetime names: a full date and time, in UTC or with an offset.
-fn instant(datetime: &::toml::value::Datetime) -> Result<SystemTime, Error> {
-    let refused = || invalid("endpoint.validity.fixed", datetime.to_string(), "a full date, time and offset, such as 2026-01-01T00:00:00Z");
-    let (date, time, offset) = (datetime.date.ok_or_else(refused)?, datetime.time.ok_or_else(refused)?, datetime.offset.ok_or_else(refused)?);
-    let offset_minutes = match offset {
-        ::toml::value::Offset::Z => 0,
-        ::toml::value::Offset::Custom { minutes } => i64::from(minutes),
-    };
-    let days = days_from_civil(i64::from(date.year), u32::from(date.month), u32::from(date.day));
-    let seconds = days * 86_400 + i64::from(time.hour) * 3600 + i64::from(time.minute) * 60 + i64::from(time.second.unwrap_or(0)) - offset_minutes * 60;
-    let seconds = u64::try_from(seconds).map_err(|_| refused())?;
-    Ok(UNIX_EPOCH + Duration::from_secs(seconds) + Duration::from_nanos(u64::from(time.nanosecond.unwrap_or(0))))
-}
-
 /// The options of `[endpoint]`, each left out taking its default.
 fn options(endpoint: Endpoint) -> Result<Options, Error> {
     let defaults = Options::default();
@@ -233,25 +205,13 @@ fn options(endpoint: Endpoint) -> Result<Options, Error> {
         Some(text) => text.parse::<SocketAddr>().map_err(|_| invalid("endpoint.listen", text, "an IP address and a port, such as [::]:7523"))?,
         None => defaults.listen,
     };
-    let validity = match endpoint.validity {
-        None => defaults.validity,
-        Some(Validity::Word(word)) if word == "host-clock" => ValidityCheck::HostClock,
-        Some(Validity::Word(word)) => return Err(invalid("endpoint.validity", word, "\"host-clock\", or { fixed = <datetime> }")),
-        Some(Validity::Fixed { fixed }) => ValidityCheck::Fixed(instant(&fixed)?),
-    };
     let timing = endpoint.timing;
-    let keep_alive = match timing.keep_alive.as_deref() {
-        None | Some("adaptive") => KeepAlive::Adaptive,
-        Some("off") => KeepAlive::Off,
-        Some(text) => KeepAlive::Fixed(duration("endpoint.timing.keep-alive", text)?),
-    };
     let timed = |path, text: Option<String>, default| text.map_or(Ok(default), |text| duration(path, &text));
     let options = Options {
         listen,
         alpn: endpoint.alpn.map_or(defaults.alpn, String::into_bytes),
         versions: endpoint.versions.unwrap_or(defaults.versions),
         group: endpoint.group.unwrap_or(defaults.group),
-        validity,
         message: endpoint.limits.message.unwrap_or(defaults.message),
         connections: endpoint.limits.connections.unwrap_or(defaults.connections),
         streams: endpoint.limits.streams.unwrap_or(defaults.streams),
@@ -262,25 +222,28 @@ fn options(endpoint: Endpoint) -> Result<Options, Error> {
         },
         opening: timed("endpoint.timing.opening", timing.opening, defaults.opening)?,
         idle: timed("endpoint.timing.idle", timing.idle, defaults.idle)?,
-        keep_alive,
-        fallback: timed("endpoint.timing.fallback", timing.fallback, defaults.fallback)?,
-        probe: timed("endpoint.timing.probe", timing.probe, defaults.probe)?,
+        table: Table {
+            enabled: endpoint.table.enabled.unwrap_or(defaults.table.enabled),
+            bootstrap: endpoint.table.bootstrap.unwrap_or(defaults.table.bootstrap),
+        },
+        port_mapping: endpoint.port_mapping.unwrap_or(defaults.port_mapping),
     };
     options.validate()?;
     Ok(options)
 }
 
-/// The key of 64 hexadecimal digits `text`, read at `[blacklist] keys`.
-fn blocked_key(text: &str) -> Result<PublicKey, Error> {
-    let refused = || invalid("blacklist.keys", text, "an Ed25519 public key is 64 hexadecimal digits");
-    if text.len() != 64 || !text.bytes().all(|byte| byte.is_ascii_hexdigit()) {
-        return Err(refused());
-    }
-    let mut key = [0u8; 32];
-    for (place, byte) in key.iter_mut().enumerate() {
-        *byte = u8::from_str_radix(&text[2 * place..2 * place + 2], 16).map_err(|_| refused())?;
-    }
-    Ok(PublicKey::from_bytes(key))
+/// The key of 64 hexadecimal digits `text`, read at `path`.
+fn key_at(path: &'static str, text: &str) -> Result<PublicKey, Error> {
+    PublicKey::from_text(text).map_err(|_| invalid(path, text, "an Ed25519 public key, 64 hexadecimal digits"))
+}
+
+/// The chain of the links `texts`, read at `identity.chain`.
+fn chain_of(texts: &[String]) -> Result<Chain, Error> {
+    let links = texts
+        .iter()
+        .map(|text| Link::from_text(text).map_err(|_| invalid("identity.chain", text.as_str(), "a link, 256 hexadecimal digits")))
+        .collect::<Result<Vec<_>, _>>()?;
+    Chain::new(links).map_err(|_| invalid("identity.chain", format!("{} links", texts.len()), "at most 4 links, each one's key above the next one's key"))
 }
 
 /// The line of the byte at `offset` in `text`, counted from 1.
@@ -300,21 +263,18 @@ impl Config {
         let options = options(file.endpoint)?;
         let key_text = Zeroizing::new(file.identity.key);
         let key = IdentityKey::from_pkcs8_pem(&key_text).map_err(|_| invalid("identity.key", "(not shown)", "a PKCS #8 Ed25519 private key in PEM"))?;
-        let chain = Certificate::from_pem(&file.identity.chain).map_err(|_| invalid("identity.chain", "(PEM)", "the node's certificate, then the authorities above it, in PEM"))?;
-        let credentials = Credentials::new(chain, key).map_err(|_| invalid("identity", "(key and chain)", "the key must be the one the chain's first certificate certifies"))?;
+        let chain = chain_of(&file.identity.chain)?;
+        let credentials = Credentials::new(chain, key).map_err(|_| invalid("identity", "(key and chain)", "the key must be the one of the chain's leaf"))?;
         if file.whitelist.is_empty() {
             return Err(invalid("whitelist", "[]", "at least one group"));
         }
         let mut groups = Vec::with_capacity(file.whitelist.len());
         for entry in file.whitelist {
-            let authority = Certificate::from_pem(&entry.authority)
-                .ok()
-                .and_then(|mut certificates| (certificates.len() == 1).then(|| certificates.remove(0)))
-                .ok_or_else(|| invalid("whitelist.authority", "(PEM)", "one certificate in PEM"))?;
+            let authority = key_at("whitelist.authority", &entry.authority)?;
             groups.push(Group::new(authority, entry.depth, GroupName(entry.name)));
         }
-        let blacklist = Blacklist::new(file.blacklist.keys.iter().map(|text| blocked_key(text)).collect::<Result<Vec<_>, _>>()?);
-        let lists = Lists::new(Whitelist::new(groups), blacklist, options.validity);
+        let blacklist = Blacklist::new(file.blacklist.keys.iter().map(|text| key_at("blacklist.keys", text)).collect::<Result<Vec<_>, _>>()?);
+        let lists = Lists::new(Whitelist::new(groups), blacklist);
         Ok(Config { options, credentials, lists })
     }
 }

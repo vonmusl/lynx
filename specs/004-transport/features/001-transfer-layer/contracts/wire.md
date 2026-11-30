@@ -20,13 +20,16 @@ change to one is a new protocol version (004 FR-005).
 
 ## Admission (the first bidirectional stream, right after the handshake)
 
-The dialing end opens the stream. Each end writes one **admission** message and finishes its half;
-each reads the other's within the opening deadline.
+The dialing end opens the stream. Each end writes one **admission** message and reads the other's;
+an end that admits the other then writes its **verdict** and finishes its half, and reads the other's
+verdict; an end that refuses writes no verdict and closes the connection. All of it within the
+opening deadline.
 
 | Element | Bytes |
 |---|---|
 | Admission | `0x01` · count (1 byte, 0–4) · each link, leaf first: its key (32 bytes) · the key above (32 bytes) · the signature (64 bytes) |
 | A link's signature | Ed25519 by the key above, over `lynx-chain-v1` · `0x00` · the key above · the link's key (spec 002) |
+| Verdict | `0x02`: admitted |
 
 A refused peer's connection is closed with the refusal's code, above every code an application gives
 (a `u32`):

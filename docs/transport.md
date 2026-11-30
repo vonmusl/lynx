@@ -1,0 +1,21 @@
+# Transport
+
+**One endpoint on one UDP port, dialing peers by their key on iroh's protocol, admitting them right after the handshake.**
+
+---
+
+## 💡 About
+
+🛰️ `crates/lynx-core/src/transport/` wraps iroh, which nothing else in lynx names (constitution, Principle IX). An `Endpoint` binds one UDP port — on every IPv6 and IPv4 address of the host when its address is unspecified —, proves the identity's key with lynx's TLS profile ([tls.md](tls.md)), and dials a peer by its public key at the IP addresses and ports given, or at those the public table finds. No relay is used, and no server of the transport's operator (spec 004).
+
+🚪 **Opening.** The handshake proves both keys; the dialing end gets exactly the key it dialed or no connection; the version is the newest both speak, carried in the ALPN as `name/version`. Then, before the dial or the accept returns, each end sends its chain as one admission message on the first stream and judges the other's: the leaf must be the proven key, the lists must admit it ([membership.md](membership.md)), and the application's check must pass. A refused peer's connection is closed with the refusal's code, above every code an application uses, and the application never sees it.
+
+📦 **Carrying.** Streams open with a one-byte tag and carry whole messages, each after its length, under a ceiling; datagrams carry packets whole or not at all, under the path's current maximum. Every connection is bounded: streams, the bytes of datagrams held, the idle time, the opening deadline; the endpoint caps its connections, refusing the one over the cap before its handshake.
+
+💓 **Keep-alive.** The transport hears from every connection and each of its paths every 5 s — iroh's heartbeat, which its multipath needs —, so a connection ends as silent only when its peer is gone.
+
+🔁 **No resumption.** Every handshake is full: no ticket is kept or issued, and no early data is sent or accepted, by lynx's patch to the transport ([patches.md](patches.md)). No address-validation token is issued either, by the server configuration every accepted connection takes.
+
+🗺️ **Found with no server.** With the `table` feature and the option on, the endpoint publishes its IP addresses and ports in the Mainline distributed table, under a record its key signs, and looks there for a peer dialed with none; it enters the table by its customary nodes, or those the configuration names. With the `portmapper` feature and the option on, it asks the local router to map its port.
+
+📣 **Events.** The endpoint publishes a connection opened, a connection ended and how, a peer regrouped, a dial refused over the cap, and a peer refused at its handshake or admission.

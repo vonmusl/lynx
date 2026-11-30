@@ -1,59 +1,36 @@
-//! # The endpoint — bind, dial, accept, close (spec 004, FR-001, FR-007, FR-013, FR-015, FR-021, FR-022).
+//! # The endpoint — bind, dial, accept, close (spec 004, FR-001, FR-007, FR-013, FR-021, FR-025, FR-027).
 //!
-//! One endpoint per node, on one IP address and port: it dials and accepts there, by UDP and by TCP
-//! (`super::path`). Its QUIC takes lynx's TLS profile and the instance's generator (`super::quic`,
-//! [`crate::tls`]), the fixed bit never greased, and the transport the options give.
+//! One endpoint per node, on one UDP port, speaking iroh's protocol: it dials peers by their key and
+//! accepts them there. Its TLS is lynx's narrowed provider ([`crate::tls`]) under the identity's key,
+//! with no session ever resumed and no relay; its ALPNs are the application protocol's name with each
+//! version spoken (`name/version`). With the `table` feature and the option on, it publishes its
+//! addresses in the Mainline table and looks there for a peer dialed with none; with the `portmapper`
+//! feature and the option on, it asks the local router to map its port.
 //!
-//! The endpoint accepts on a task of its own: each connection that arrives takes a place of the ceiling —
-//! or is refused before its handshake — and opens on a task of its own, within the opening time, so a slow
-//! peer holds up no other. Every connection gets its path's keep-alive interval when it opens, and the
-//! keep-alive learns from how it ends. What happens is published as events.
+//! The endpoint accepts on a task of its own: each connection that arrives takes a place of the ceiling
+//! — or is refused before its handshake — and opens on a task of its own, within the opening time, so a
+//! slow peer holds up no other. Only admitted connections are handed to the application; every refusal
+//! is published as an event, as is every connection that opens or ends.
 
-use std::collections::VecDeque;
-use std::net::SocketAddr;
-use std::sync::{Arc, Mutex, PoisonError, Weak};
-use std::time::{Duration, Instant};
+use std::net::{IpAddr, Ipv4Addr, SocketAddr};
+use std::sync::Arc;
 
-use quinn::{ConnectError, TokioRuntime, VarInt};
-use rustls::crypto::CryptoProvider;
+use iroh::endpoint::{presets, ConnectOptions, ConnectWithOptsError, IdleTimeout, IncomingAddr, QuicTransportConfig, ServerConfig, ValidationTokenConfig, VarInt};
+use iroh::{EndpointAddr, EndpointId, RelayMode, SecretKey};
 use tokio::sync::{broadcast, mpsc, Mutex as AsyncMutex};
 use tokio::task::JoinHandle;
 use tokio::time::timeout;
 
-use super::confirm::{self, Admission, Check};
-use super::keepalive::Keepalive;
-use super::path::{self, Carrier, Timing};
-use super::{quic, At, Connection, Ended, Error, Event, Events, Places, Side, DONE, EVENTS};
-use crate::config::{KeepAlive, Options};
-use crate::identity::NodeId;
+use super::admit::{self, Admission, Check};
+use super::{At, Connection, Ended, Error, Event, Events, Places, Side, EVENTS};
+use crate::config::Options;
+use crate::identity::PublicKey;
 use crate::lists::Lists;
 use crate::random::SharedRandom;
-use crate::tls::{self, Asked, Credentials};
+use crate::tls::{self, Credentials};
 
 /// The connections opened and not yet taken by the application, before the endpoint waits.
 const WAITING: usize = 64;
-
-/// The dials refused for the ceiling that the accepting task remembers, so each is reported once.
-const REMEMBERED: usize = 256;
-
-/// A bounded, endpoint-local estimate of a peer's round-trip time on one path (FR-022).
-struct Estimate {
-    /// The peer.
-    peer: NodeId,
-    /// Its address and port.
-    remote: SocketAddr,
-    /// The way packets went.
-    path: (path::Via, Option<u64>),
-    /// The last measured round-trip time.
-    measured: Option<Duration>,
-    /// The connection, while it lives.
-    live: Weak<super::Live>,
-}
-
-/// A real round-trip sample, rather than QUIC's unmeasured initial estimate.
-fn measured(live: &super::Live) -> Option<Duration> {
-    super::sampled_rtt(live.link.quic.stats()).filter(|sample| !sample.is_zero())
-}
 
 /// What the endpoint and its tasks share.
 struct Shared {
@@ -63,190 +40,211 @@ struct Shared {
     options: Options,
     /// The places of the ceiling.
     places: Arc<Places>,
-    /// The bound address.
-    local: SocketAddr,
-    /// The carrier of packets.
-    carrier: Arc<Carrier>,
-    /// The instance's generator.
-    random: SharedRandom,
-    /// The TLS provider.
-    provider: Arc<CryptoProvider>,
-    /// The credentials.
-    credentials: Credentials,
-    /// The adaptive keep-alive of the paths.
-    keepalive: Mutex<Keepalive>,
+    /// The server configuration every accepted connection takes.
+    server: Arc<ServerConfig>,
     /// Where the events go.
     events: broadcast::Sender<Event>,
 }
 
 impl Shared {
-    /// The keep-alive interval a connection to `remote` takes: the options', or — adaptive — its path's,
-    /// with a draw from the generator.
-    fn keep_alive(&self, remote: SocketAddr) -> Option<Duration> {
-        match self.options.keep_alive {
-            KeepAlive::Off => None,
-            KeepAlive::Fixed(interval) => Some(interval),
-            KeepAlive::Adaptive => {
-                let mut draw = [0u8; 8];
-                let draw = self.random.fill(&mut draw).ok().map(|()| u64::from_le_bytes(draw));
-                let mut keepalive = self.keepalive.lock().unwrap_or_else(PoisonError::into_inner);
-                Some(keepalive.wait(remote, Instant::now(), draw))
-            }
-        }
-    }
-
-    /// Records that a connection opened to `remote`, publishes it, and spawns the watch that records and
-    /// publishes how it ends.
+    /// Publishes that `connection` opened, and spawns the watch that publishes how it ends.
     fn opened(self: &Arc<Self>, connection: &Connection) {
-        let remote = connection.remote();
         let peer = connection.peer().clone();
-        self.keepalive.lock().unwrap_or_else(PoisonError::into_inner).opened(remote, Instant::now());
         connection.live.link.judged.publish(self.events.clone(), peer.id());
-        let _ = self.events.send(Event::Opened { peer: peer.clone(), remote });
+        let _ = self.events.send(Event::Opened { peer: peer.clone(), remote: connection.remote() });
         let (shared, link) = (Arc::clone(self), Arc::clone(&connection.live.link));
         tokio::spawn(async move {
             let error = link.quic.closed().await;
             let ended: Ended = link.ended(&error);
-            shared.keepalive.lock().unwrap_or_else(PoisonError::into_inner).ended(remote, ended, Instant::now());
             let _ = shared.events.send(Event::Ended { id: peer.id(), ended });
         });
     }
 
-    /// The QUIC server configuration of a connection from `remote`: lynx's TLS, the options' transport and
-    /// the path's keep-alive.
-    fn server(&self, remote: SocketAddr) -> Result<Arc<quinn::ServerConfig>, Error> {
-        let setup = |reason: String| Error::Setup { address: self.local, reason };
-        let tls = tls::server_config(Arc::clone(&self.provider), &self.credentials, &self.admission.lists, &self.admission.alpn).map_err(|error| setup(error.to_string()))?;
-        let streams = u32::from(self.options.streams) + 1;
-        let transport = quic::transport(&self.options, streams, self.keep_alive(remote), None);
-        quic::server(tls, transport, &self.random).map(Arc::new).map_err(setup)
-    }
-}
-
-/// Opens one connection that arrived, on its place, within the opening time.
-async fn open_accepted(shared: Arc<Shared>, at: At, incoming: quinn::Incoming, place: super::Place) -> Result<Connection, Error> {
-    let options = &shared.options;
-    let using = shared.carrier.using(at.remote);
-    let server = shared.server(at.remote)?;
-    match timeout(options.opening, confirm::accepted(&at, &shared.admission, &options.versions, incoming, server)).await {
-        Ok(Ok(opened)) => {
-            let connection = Connection::new(opened, at, options.message, options.opening, place, None, using);
-            shared.opened(&connection);
-            Ok(connection)
+    /// Publishes that the opening of `at` failed with `error`, when it was a refusal either way.
+    fn refused(&self, error: &Error, at: At) {
+        let refusal = error.refusal();
+        if refusal.is_some() || matches!(error, Error::RefusedBy { .. }) {
+            let _ = self.events.send(Event::NotAdmitted { at, refusal });
         }
-        Ok(Err(error)) => Err(error),
-        Err(_) => Err(Error::Timeout { at, limit: options.opening }),
     }
 }
 
-/// Takes every connection that arrives on `quic`: on a place of the ceiling, opened on a task of its own
-/// and handed to `waiting`; with no place left, refused before its handshake, and the refusal published —
-/// once per dial: the opening of a dial can come in several packets, each arriving as a connection of
-/// its own once the first is refused, and all of them name the identifier the dialing end chose.
-async fn accept_all(quic: quinn::Endpoint, shared: Arc<Shared>, waiting: mpsc::Sender<Result<Connection, Error>>) {
-    let mut refused = VecDeque::with_capacity(REMEMBERED);
-    while let Some(incoming) = quic.accept().await {
-        let remote = incoming.remote_address();
-        let remote = SocketAddr::new(remote.ip().to_canonical(), remote.port());
-        let at = At { local: shared.local, remote, side: Side::Accepting };
+/// The plain form of `remote`: an IPv4 address mapped into IPv6 written as IPv4.
+fn plain(remote: SocketAddr) -> SocketAddr {
+    SocketAddr::new(remote.ip().to_canonical(), remote.port())
+}
+
+/// The connection `at`, its handshake ended as `connecting`, admitted, within the opening time.
+async fn open(shared: &Arc<Shared>, at: At, quic: iroh::endpoint::Connection) -> Result<(super::admit::Opened, At), Error> {
+    let mut at = at;
+    let opened = admit::open(&mut at, &shared.admission, quic).await?;
+    at.remote = super::selected(&opened.quic).or(at.remote);
+    Ok((opened, at))
+}
+
+/// Opens one connection that arrived, on its place, within the opening time, and hands it to `waiting`
+/// once admitted.
+async fn open_accepted(shared: Arc<Shared>, at: At, incoming: iroh::endpoint::Incoming, place: super::Place, waiting: mpsc::Sender<Connection>) {
+    let options = &shared.options;
+    let opening = async {
+        let accepting = incoming.accept_with(Arc::clone(&shared.server)).map_err(|error| Error::Handshake { at, refusal: None, by_peer: false, reason: error.to_string() })?;
+        let quic = accepting.await.map_err(|error| admit::handshake_failed(&at, error, &options.versions))?;
+        open(&shared, at, quic).await
+    };
+    let result = match timeout(options.opening, opening).await {
+        Ok(result) => result,
+        Err(_) => Err(Error::Timeout { at, limit: options.opening }),
+    };
+    match result {
+        Ok((opened, at)) => {
+            let connection = Connection::new(opened, at, options.message, options.opening, place);
+            shared.opened(&connection);
+            let _ = waiting.send(connection).await;
+        }
+        Err(error) => shared.refused(&error, at),
+    }
+}
+
+/// Takes every connection that arrives on `iroh`: on a place of the ceiling, opened on a task of its
+/// own and handed to `waiting` once admitted; with no place left, refused before its handshake, and the
+/// refusal published.
+async fn accept_all(iroh: iroh::Endpoint, shared: Arc<Shared>, waiting: mpsc::Sender<Connection>) {
+    while let Some(incoming) = iroh.accept().await {
+        let remote = match incoming.remote_addr() {
+            IncomingAddr::Ip(remote) => Some(plain(remote)),
+            _ => None,
+        };
+        let at = At { peer: None, remote, side: Side::Accepting };
         match shared.places.take() {
             Some(place) => {
-                let (shared, waiting) = (Arc::clone(&shared), waiting.clone());
-                tokio::spawn(async move {
-                    let _ = waiting.send(open_accepted(shared, at, incoming, place).await).await;
-                });
+                tokio::spawn(open_accepted(Arc::clone(&shared), at, incoming, place, waiting.clone()));
             }
             None => {
-                let dial = incoming.orig_dst_cid();
                 incoming.refuse();
-                if refused.contains(&dial) {
-                    continue;
-                }
-                if refused.len() == REMEMBERED {
-                    refused.pop_front();
-                }
-                refused.push_back(dial);
                 let _ = shared.events.send(Event::Refused { remote });
-                if waiting.send(Err(Error::Full { at, limit: shared.options.connections })).await.is_err() {
-                    break;
-                }
             }
         }
     }
 }
 
-/// Publishes every destination-unreachable hint the carrier reads, until the endpoint closes.
-async fn hints(mut unreachable: mpsc::Receiver<super::Unreachable>, events: broadcast::Sender<Event>) {
-    while let Some(hint) = unreachable.recv().await {
-        let _ = events.send(Event::Unreachable { destination: hint.destination() });
+/// The QUIC transport every connection of `options` takes: the stream cap — the application's and one
+/// for admission —, no stream of one direction, the idle time, the windows, and what is held of
+/// datagrams; keep-alive is the transport's own heartbeat (FR-015).
+fn transport(options: &Options) -> Result<QuicTransportConfig, Error> {
+    let idle = IdleTimeout::try_from(options.idle).map_err(|_| Error::Bind { address: options.listen, reason: format!("an idle time of {:?} is too long", options.idle) })?;
+    Ok(QuicTransportConfig::builder()
+        .max_concurrent_bidi_streams(VarInt::from_u32(u32::from(options.streams) + 1))
+        .max_concurrent_uni_streams(VarInt::from_u32(0))
+        .max_idle_timeout(Some(idle))
+        .stream_receive_window(VarInt::from_u32(options.window.stream))
+        .receive_window(VarInt::from_u32(options.window.connection))
+        .datagram_receive_buffer_size(Some(options.datagrams))
+        .build())
+}
+
+/// The addresses the endpoint binds for `listen`: an unspecified IPv6 address means every IPv6 and IPv4
+/// address of the host, on the same port.
+fn binds(listen: SocketAddr) -> Vec<SocketAddr> {
+    match listen.ip() {
+        IpAddr::V6(ip) if ip.is_unspecified() => vec![SocketAddr::new(Ipv4Addr::UNSPECIFIED.into(), listen.port()), listen],
+        _ => vec![listen],
     }
 }
 
-/// A node's endpoint: one IP address and port, both ways, by UDP and TCP.
+/// The transport's builder for `options`, proving `credentials` and drawing from `random`: lynx's
+/// provider, the ALPNs of every version, no relay, the transport of `options`, no session resumed and no
+/// ticket kept, the bind addresses, and the port mapping and the table as `options` say.
+fn builder(options: &Options, credentials: &Credentials, random: &SharedRandom) -> Result<iroh::endpoint::Builder, Error> {
+    let address = options.listen;
+    let failed = |reason: String| Error::Bind { address, reason };
+    let alpns: Vec<Vec<u8>> = options.versions.iter().map(|version| admit::alpn(&options.alpn, *version)).collect();
+    let mut builder = iroh::Endpoint::builder(presets::Empty)
+        .secret_key(SecretKey::from_bytes(&credentials.seed()))
+        .crypto_provider(tls::provider(random, options.group))
+        .alpns(alpns)
+        .relay_mode(RelayMode::Disabled)
+        .transport_config(transport(options)?)
+        .session_resumption(false)
+        .max_tls_tickets(0)
+        .clear_ip_transports();
+    for bind in binds(address) {
+        builder = builder.bind_addr(bind).map_err(|error| failed(error.to_string()))?;
+    }
+    if !options.port_mapping {
+        builder = builder.portmapper_config(iroh::endpoint::PortmapperConfig::Disabled);
+    }
+    #[cfg(feature = "table")]
+    if options.table.enabled {
+        builder = builder.address_lookup(super::table::lookup(&options.table).map_err(failed)?);
+    }
+    Ok(builder)
+}
+
+/// The transport's endpoint as lynx builds it, with session resumption as `resumes` says — for the tests
+/// alone, which show that lynx's setting leaves no session to resume.
+#[cfg(test)]
+pub(super) async fn raw(options: &Options, credentials: &Credentials, resumes: bool) -> iroh::Endpoint {
+    let random: SharedRandom = std::sync::Arc::new(crate::random::OsRandom);
+    let tickets = if resumes { 256 } else { 0 };
+    builder(options, credentials, &random).unwrap().session_resumption(resumes).max_tls_tickets(tickets).bind().await.unwrap()
+}
+
+/// A node's endpoint: one UDP port, both ways.
 pub struct Endpoint {
-    /// The QUIC endpoint.
-    quic: quinn::Endpoint,
+    /// The transport's endpoint.
+    iroh: iroh::Endpoint,
     /// What the endpoint and its tasks share.
     shared: Arc<Shared>,
-    /// The connections accepted and not yet taken.
-    waiting: AsyncMutex<mpsc::Receiver<Result<Connection, Error>>>,
-    /// The endpoint's tasks.
-    tasks: Vec<JoinHandle<()>>,
-    /// The round-trip estimates of recent peers.
-    estimates: Mutex<VecDeque<Estimate>>,
+    /// The connections accepted, admitted and not yet taken.
+    waiting: AsyncMutex<mpsc::Receiver<Connection>>,
+    /// The accepting task.
+    task: JoinHandle<()>,
 }
 
 impl std::fmt::Debug for Endpoint {
-    /// The bound address.
+    /// The node and where it listens.
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.debug_struct("Endpoint").field("local", &self.shared.local).finish_non_exhaustive()
+        f.debug_struct("Endpoint").field("id", &self.id()).field("local", &self.local()).finish_non_exhaustive()
     }
 }
 
 impl Endpoint {
-    /// An endpoint on `options.listen` — every IPv6 and IPv4 address of the host when it is unspecified —,
-    /// presenting `credentials`, admitting peers by `lists` and, when given, `check`, drawing from
-    /// `random`. Runs on the current tokio runtime.
-    pub fn bind(options: Options, credentials: Credentials, lists: Lists, random: SharedRandom, check: Option<Check>) -> Result<Endpoint, Error> {
+    /// An endpoint on `options.listen` — every IPv6 and IPv4 address of the host when it is an
+    /// unspecified IPv6 address —, proving `credentials`, admitting peers by `lists` and, when given,
+    /// `check`, drawing every TLS random byte from `random`. Runs on the current tokio runtime.
+    pub async fn bind(options: Options, credentials: Credentials, lists: Lists, random: SharedRandom, check: Option<Check>) -> Result<Endpoint, Error> {
         options.validate()?;
         let address = options.listen;
-        let (udp, tcp) = path::bind(address)?;
-        let local = udp.local_addr().map_err(|source| Error::Bind { address, tcp: false, source })?;
-        let places = Arc::new(Places::new(options.connections));
-        let timing = Timing { fallback: options.fallback, probe: options.probe, opening: options.opening, idle: options.idle };
-        let (carrier, listener, unreachable) = Carrier::new(udp, tcp, local, Arc::clone(&places), timing)?;
-        let provider = tls::provider(&random, options.group);
-        let config = quic::endpoint_config(&random)?;
-        let admission = Admission { lists, alpn: options.alpn.clone(), check };
+        let alpns: Vec<Vec<u8>> = options.versions.iter().map(|version| admit::alpn(&options.alpn, *version)).collect();
+        let transport = transport(&options)?;
+        let iroh = builder(&options, &credentials, &random)?.bind().await.map_err(|error| Error::Bind { address, reason: error.to_string() })?;
+        let mut tokens = ValidationTokenConfig::default();
+        tokens.sent(0);
+        let server = Arc::new(iroh.create_server_config_builder(alpns).set_transport_config(transport).set_validation_token_config(tokens).build());
+        let own = admit::message(credentials.chain()).into();
+        let admission = Admission { lists, alpn: options.alpn.clone(), versions: options.versions.clone(), check, own };
         let (events, _) = broadcast::channel(EVENTS);
-        let shared = Arc::new(Shared {
-            admission,
-            options,
-            places,
-            local,
-            carrier: Arc::clone(&carrier),
-            random,
-            provider,
-            credentials,
-            keepalive: Mutex::new(Keepalive::new()),
-            events: events.clone(),
-        });
-        let server = shared.server(local)?;
-        let quic = quinn::Endpoint::new_with_abstract_socket(config, Some((*server).clone()), carrier.clone(), Arc::new(TokioRuntime))
-            .map_err(|source| Error::Start { address: local, source })?;
+        let places = Arc::new(Places::new(options.connections));
+        let shared = Arc::new(Shared { admission, options, places, server, events });
         let (sender, waiting) = mpsc::channel(WAITING);
-        let tasks = vec![
-            tokio::spawn(Arc::clone(&carrier).errors()),
-            tokio::spawn(path::listen(carrier, listener)),
-            tokio::spawn(accept_all(quic.clone(), Arc::clone(&shared), sender)),
-            tokio::spawn(hints(unreachable, events)),
-        ];
-        Ok(Endpoint { quic, shared, waiting: AsyncMutex::new(waiting), tasks, estimates: Mutex::new(VecDeque::new()) })
+        let task = tokio::spawn(accept_all(iroh.clone(), Arc::clone(&shared), sender));
+        Ok(Endpoint { iroh, shared, waiting: AsyncMutex::new(waiting), task })
     }
 
-    /// The IP address and port the endpoint is bound to.
-    pub fn local(&self) -> SocketAddr {
-        self.shared.local
+    /// The identifier of the node the endpoint proves.
+    pub fn id(&self) -> crate::identity::NodeId {
+        PublicKey::from_bytes(*self.iroh.id().as_bytes()).id()
+    }
+
+    /// The IP addresses and ports the endpoint is bound to.
+    pub fn local(&self) -> Vec<SocketAddr> {
+        self.iroh.bound_sockets()
+    }
+
+    /// The IP addresses and ports a peer can reach the endpoint at, as far as it knows them now: those of
+    /// the host's interfaces, and the router's mapping when there is one.
+    pub fn locators(&self) -> Vec<SocketAddr> {
+        self.iroh.addr().ip_addrs().copied().collect()
     }
 
     /// A subscription to the endpoint's events, from now on.
@@ -254,130 +252,52 @@ impl Endpoint {
         Events(self.shared.events.subscribe())
     }
 
-    /// Keeps only the newest estimate for one peer and path, under the endpoint's connection ceiling.
-    fn remember(&self, connection: &Connection) {
-        let peer = connection.peer().id();
-        let remote = connection.live.link.at.remote;
-        let path = self.shared.carrier.fingerprint(remote);
-        let mut estimates = self.estimates.lock().unwrap_or_else(PoisonError::into_inner);
-        estimates.retain(|held| (held.peer, held.remote, held.path) != (peer, remote, path));
-        estimates.push_back(Estimate { peer, remote, path, measured: measured(&connection.live), live: Arc::downgrade(&connection.live) });
-        while estimates.len() > self.shared.options.connections {
-            estimates.pop_front();
-        }
-    }
-
-    /// The last measured round-trip time to `peer` at `remote` on the path packets take now.
-    fn estimate(&self, remote: SocketAddr, peer: NodeId) -> Option<Duration> {
-        let remote = SocketAddr::new(remote.ip().to_canonical(), remote.port());
-        let path = self.shared.carrier.fingerprint(remote);
-        let mut estimates = self.estimates.lock().unwrap_or_else(PoisonError::into_inner);
-        let held = estimates.iter_mut().rev().find(|held| held.peer == peer && held.remote == remote && held.path == path)?;
-        if let Some(live) = held.live.upgrade() {
-            if live.link.quic.remote_address() != self.shared.carrier.outward(remote) {
-                return None;
-            }
-            if let Some(sample) = measured(&live) {
-                held.measured = Some(sample);
-            }
-        }
-        held.measured
-    }
-
-    /// The QUIC client configuration of a dial to `remote`: lynx's TLS — asking for `asked` when given —,
-    /// the options' transport, the path's keep-alive and, for a redial, the measured round trip.
-    fn client(&self, remote: SocketAddr, asked: Option<Asked>, initial: Option<Duration>) -> Result<quinn::ClientConfig, Error> {
+    /// Dials the node whose key is `key` (FR-001, FR-007): at `locators` — IP addresses and ports, always
+    /// both — or, with none given, at those the public table finds. The handshake ends with no connection
+    /// when the node there proves another key; admission follows; all within the opening time.
+    pub async fn dial(&self, key: PublicKey, locators: &[SocketAddr]) -> Result<Connection, Error> {
         let shared = &self.shared;
-        let setup = |reason: String| Error::Setup { address: shared.local, reason };
-        let tls = tls::client_config(Arc::clone(&shared.provider), &shared.credentials, &shared.admission.lists, &shared.admission.alpn, asked).map_err(|error| setup(error.to_string()))?;
-        let transport = quic::transport(&shared.options, u32::from(shared.options.streams), shared.keep_alive(remote), initial);
-        quic::client(tls, transport, &shared.random).map_err(setup)
-    }
-
-    /// Opens a connection to `remote`: the handshake, each end's checks, the negotiation of the version,
-    /// within the opening time — offering `offered` as the bytes of the offer.
-    async fn open(&self, remote: SocketAddr, asked: Option<Asked>, initial: Option<Duration>, offered: &[u8]) -> Result<Connection, Error> {
-        let shared = &self.shared;
-        let plain = SocketAddr::new(remote.ip().to_canonical(), remote.port());
-        let at = At { local: shared.local, remote: plain, side: Side::Dialing };
+        let at = At { peer: Some(key.id()), remote: locators.first().copied().map(plain), side: Side::Dialing };
         let place = shared.places.take().ok_or(Error::Full { at, limit: shared.options.connections })?;
-        let client = self.client(plain, asked.clone(), initial)?;
-        let quic_remote = shared.carrier.outward(plain);
-        let using = shared.carrier.using(plain);
-        let dialing = shared.carrier.dialing(quic_remote);
-        let connecting = self.quic.connect_with(client, quic_remote, "lynx").map_err(|error| match error {
-            ConnectError::EndpointStopping => Error::Closed { address: shared.local },
-            other => Error::Dial { at, reason: other.to_string() },
-        })?;
-        let versions = &shared.options.versions;
-        match timeout(shared.options.opening, confirm::dialed(&at, &shared.admission, asked.as_ref(), versions, offered, connecting)).await {
-            Ok(Ok(opened)) => {
-                let connection = Connection::new(opened, at, shared.options.message, shared.options.opening, place, Some(dialing), using);
+        let id = EndpointId::from_bytes(&key.to_bytes()).map_err(|error| Error::Dial { at, reason: error.to_string() })?;
+        let address = locators.iter().fold(EndpointAddr::new(id), |address, locator| address.with_ip_addr(*locator));
+        let alpns: Vec<Vec<u8>> = shared.options.versions.iter().map(|version| admit::alpn(&shared.options.alpn, *version)).collect();
+        let options = ConnectOptions::new().with_additional_alpns(alpns[1..].to_vec());
+        let opening = async {
+            let connecting = self.iroh.connect_with_opts(address, &alpns[0], options).await.map_err(|error| match error {
+                ConnectWithOptsError::EndpointClosed { .. } => Error::Closed,
+                other => Error::Dial { at, reason: other.to_string() },
+            })?;
+            let quic = connecting.await.map_err(|error| admit::handshake_failed(&at, error, &shared.options.versions))?;
+            open(shared, at, quic).await
+        };
+        let result = match timeout(shared.options.opening, opening).await {
+            Ok(result) => result,
+            Err(_) => Err(Error::Timeout { at, limit: shared.options.opening }),
+        };
+        match result {
+            Ok((opened, at)) => {
+                let connection = Connection::new(opened, at, shared.options.message, shared.options.opening, place);
                 shared.opened(&connection);
-                self.remember(&connection);
                 Ok(connection)
             }
-            Ok(Err(error)) => Err(error),
-            Err(_) => Err(Error::Timeout { at, limit: shared.options.opening }),
+            Err(error) => {
+                shared.refused(&error, at);
+                Err(error)
+            }
         }
     }
 
-    /// Dials the peer at `remote` — an IP address and a port —: the handshake, each end's checks, the
-    /// negotiation of the version, within the opening time.
-    pub async fn dial(&self, remote: SocketAddr) -> Result<Connection, Error> {
-        self.open(remote, None, None, &confirm::offered(&self.shared.options.versions)).await
+    /// The next connection a peer opened — proven and admitted —; `None` once the endpoint is closed.
+    /// What was refused on the way is published as events.
+    pub async fn accept(&self) -> Option<Connection> {
+        self.waiting.lock().await.recv().await
     }
 
-    /// Dials the node `id` at `remote` (FR-007): as [`dial`](Self::dial), and the handshake itself also
-    /// refuses an accepting end whose key does not give `id`, so no connection to another node exists.
-    pub async fn dial_id(&self, remote: SocketAddr, id: NodeId) -> Result<Connection, Error> {
-        self.open(remote, Some(Asked::new(id)), None, &confirm::offered(&self.shared.options.versions)).await
-    }
-
-    /// Dials the node `id` at `remote` again, starting from the round-trip time measured on the last
-    /// connection to it on the same path (FR-022); the handshake, admission and negotiation stay full and
-    /// new.
-    pub async fn redial(&self, remote: SocketAddr, id: NodeId) -> Result<Connection, Error> {
-        let initial = self.estimate(remote, id);
-        self.open(remote, Some(Asked::new(id)), initial, &confirm::offered(&self.shared.options.versions)).await
-    }
-
-    /// Dials `remote` offering `offered` as the bytes of the offer — for the tests alone, which offer what
-    /// no endpoint would.
-    #[cfg(test)]
-    pub(super) async fn dial_offering(&self, remote: SocketAddr, offered: &[u8]) -> Result<Connection, Error> {
-        self.open(remote, None, None, offered).await
-    }
-
-    /// The next connection a peer opened — proven, checked and with its version agreed — or the error of
-    /// one that was refused or failed to open; `None` once the endpoint is closed.
-    pub async fn accept(&self) -> Option<Result<Connection, Error>> {
-        let result = self.waiting.lock().await.recv().await;
-        if let Some(Ok(connection)) = &result {
-            self.remember(connection);
-        }
-        result
-    }
-
-    /// Closes the endpoint: every connection ends, the TCP port closes, and nothing more is dialed or
-    /// accepted.
-    pub fn close(&self) {
-        self.shared.carrier.close_hints();
-        self.quic.close(VarInt::from_u32(DONE), &[]);
-        for task in &self.tasks {
-            task.abort();
-        }
-    }
-
-    /// Hints dropped because the bounded queue of hints was full.
-    pub fn unreachable_dropped(&self) -> u64 {
-        self.shared.carrier.dropped_hints()
-    }
-
-    /// The carrier, for the tests that block UDP and look at the way packets go.
-    #[cfg(test)]
-    pub(super) fn carrier(&self) -> &Carrier {
-        &self.shared.carrier
+    /// Closes the endpoint: every connection ends, and nothing more is dialed or accepted.
+    pub async fn close(&self) {
+        self.task.abort();
+        self.iroh.close().await;
     }
 
     /// The places in use — for the tests alone.
@@ -385,23 +305,18 @@ impl Endpoint {
     pub(super) fn places_used(&self) -> usize {
         self.shared.places.used()
     }
-
-    /// The selected estimate, for the tests alone.
-    #[cfg(test)]
-    pub(super) fn estimate_for_test(&self, remote: SocketAddr, peer: NodeId) -> Option<Duration> {
-        self.estimate(remote, peer)
-    }
-
-    /// The estimates kept, for the ceiling test alone.
-    #[cfg(test)]
-    pub(super) fn estimates_for_test(&self) -> usize {
-        self.estimates.lock().unwrap_or_else(PoisonError::into_inner).len()
-    }
 }
 
 impl Drop for Endpoint {
-    /// The endpoint gone, it closes.
+    /// The endpoint gone, its accepting task stops and the transport closes, on the runtime when one is
+    /// there to run it.
     fn drop(&mut self) {
-        self.close();
+        self.task.abort();
+        if !self.iroh.is_closed()
+            && let Ok(runtime) = tokio::runtime::Handle::try_current()
+        {
+            let iroh = self.iroh.clone();
+            runtime.spawn(async move { iroh.close().await });
+        }
     }
 }

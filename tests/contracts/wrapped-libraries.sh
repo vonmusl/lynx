@@ -2,8 +2,8 @@
 #
 # lynx — every complex third-party crate is named in its own module, and only there.
 #
-# Constitution, principle IX: the QUIC stack, the TLS stack, the chain validator,
-# the post-quantum and curve implementations are each wrapped inside one module
+# Constitution, principle IX: the peer-to-peer transport and its QUIC stack, the
+# TLS stack, the post-quantum and curve implementations are each wrapped inside one module
 # of the library, so that replacing one is a change to that module alone; the
 # same holds for the crates of the optional features. No other crate of the
 # workspace names any of them: an application talks to lynx, never to its
@@ -25,20 +25,19 @@ fixtures="$repo/tests/fixtures/wrapped-libraries"
 failures=0
 
 # The library crate, relative to the repository.
-library="crates/lynx-net"
+library="crates/lynx-core"
 
 # Each wrapped crate and the paths, under the library's src/, where it may be
 # named: a folder ends in /, a file is named whole.
 rules="
-	quinn=transport/
-	quinn_proto=transport/
-	rustls=tls/,cert/,transport/
-	webpki=cert/
+	iroh=transport/
+	iroh_mainline_address_lookup=transport/table.rs
+	n0_mainline=transport/table.rs
+	rustls=tls/
 	sntrup761=tls/kx.rs,tls/kx/
 	curve25519_dalek=tls/kx.rs
 	ed25519_dalek=identity/key.rs
 	getrandom=random/
-	chacha20poly1305=transport/quic.rs
 	toml=config/
 	serde=config/
 	futures_util=transport/mod.rs"

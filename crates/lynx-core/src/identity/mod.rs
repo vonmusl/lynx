@@ -122,7 +122,7 @@ fn hex_digit(digit: u8) -> Option<u8> {
 }
 
 /// The bytes of a text of hexadecimal digits, two per byte, or `None`.
-fn hex_bytes(text: &str) -> Option<Vec<u8>> {
+pub(crate) fn hex_bytes(text: &str) -> Option<Vec<u8>> {
     if !text.len().is_multiple_of(2) {
         return None;
     }

@@ -1,12 +1,11 @@
 //! # How the transport fails (spec 004, FR-024).
 //!
 //! Every failure is a variant of [`Error`]: what was being done — binding, dialing, accepting, the
-//! handshake, the checks, the negotiation, a stream, a datagram —, where (the endpoint's address, or
-//! the connection's [`At`]), the limit or value involved, and the cause. A cause the QUIC or TLS
-//! machinery gave is carried as its text, so no type of those crates appears in lynx's API.
+//! handshake, admission, a stream, a datagram —, on which connection ([`At`]: the peer and where it
+//! speaks from, as far as they are known), the limit or value involved, and the cause. A cause the
+//! transport gave is carried as its text, so no type of the transport appears in lynx's API.
 
 use std::fmt;
-use std::io;
 use std::net::SocketAddr;
 use std::time::Duration;
 
@@ -14,13 +13,14 @@ use crate::identity::NodeId;
 use crate::lists::Refused;
 use crate::tls::Side;
 
-/// Which connection an error is about: this end's address, the other end's, and the end this side is.
+/// Which connection an error is about: the peer, the IP address and port it speaks from, as far as each
+/// is known, and the end this side is.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct At {
-    /// The address the endpoint is bound to.
-    pub local: SocketAddr,
-    /// The address and port the other end speaks from.
-    pub remote: SocketAddr,
+    /// The peer's identifier: the one dialed, or the one the handshake proved.
+    pub peer: Option<NodeId>,
+    /// The IP address and port the other end speaks from.
+    pub remote: Option<SocketAddr>,
     /// The end this side is.
     pub side: Side,
 }
@@ -28,59 +28,116 @@ pub struct At {
 impl fmt::Display for At {
     /// The connection in words.
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        let peer = self.peer.map(|id| format!("node {id}")).unwrap_or_else(|| "an unproven peer".to_owned());
+        let remote = self.remote.map(|remote| format!(" at {remote}")).unwrap_or_default();
         match self.side {
-            Side::Dialing => write!(f, "the connection from {} to {}", self.local, self.remote),
-            Side::Accepting => write!(f, "the connection from {} accepted on {}", self.remote, self.local),
+            Side::Dialing => write!(f, "the connection to {peer}{remote}"),
+            Side::Accepting => write!(f, "the connection from {peer}{remote}"),
         }
     }
 }
 
-/// Why a message of the version negotiation is not one.
+/// Why an admission message is not one (contracts/wire.md).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, thiserror::Error)]
 pub enum Garbled {
-    /// An offer that does not begin with the byte of an offer.
-    #[error("the offer begins with the byte {byte:#04x}, which is not an offer's")]
-    Opening {
+    /// The message does not begin with the byte of an admission.
+    #[error("it begins with the byte {byte:#04x}, which is not an admission's")]
+    Kind {
         /// The byte read.
         byte: u8,
     },
-    /// A count of versions outside what an offer or a refusal carries.
-    #[error("it names {count} versions, and it carries from 1 to 16")]
+    /// A count of links outside what a chain holds.
+    #[error("it names {count} links, and a chain holds from 0 to 4")]
     Count {
         /// The count read.
         count: u8,
     },
-    /// An offer or an answer cut short.
-    #[error("it ended before it was whole")]
+    /// The message ended before it was whole, or went on after it.
+    #[error("it is not one whole admission message")]
     Cut,
-    /// An answer that is neither a choice nor a refusal.
-    #[error("the answer begins with the byte {byte:#04x}, which is neither a choice nor a refusal")]
-    Answer {
-        /// The byte read.
-        byte: u8,
+    /// The message is longer than the ceiling.
+    #[error("it is longer than the ceiling of {limit} bytes")]
+    TooLong {
+        /// The ceiling.
+        limit: usize,
     },
-    /// A choice of a version this end did not offer.
-    #[error("the answer chose the version {version}, which was not offered")]
-    Unoffered {
-        /// The version chosen.
-        version: u16,
+    /// A link of it cannot be read.
+    #[error("its link {place} cannot be read")]
+    Link {
+        /// Its place in the chain, the leaf being 0.
+        place: usize,
     },
+    /// Its links do not follow on, each one's key above the next one's key.
+    #[error("its links do not follow on")]
+    Unlinked,
 }
 
 /// Why this end refused the other, or the other refused this one: what an application counts refusals
-/// by.
+/// by. Each refusal of admission closes the connection with its own code (contracts/wire.md).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Refusal {
-    /// The peer's chain fits no group, or is not there.
-    Certificate,
-    /// The peer does not speak the application protocol.
-    Protocol,
-    /// The lists do not admit the proven peer.
-    Barred,
+    /// The peer's chain fits no group of the whitelist.
+    NoGroup,
+    /// A key on the peer's path is on the blacklist.
+    Blocked,
+    /// The leaf of the peer's chain carries another key than the one its handshake proved.
+    LeafNotProven,
     /// The application's own check refused the peer.
     Check,
-    /// The dialing end asked for another node.
+    /// The admission message was not one.
+    Garbled,
+    /// The admission did not come within the opening deadline.
+    Late,
+    /// The lists, changed, no longer admit a connected peer.
+    Revoked,
+    /// The two ends speak no version of the application protocol in common.
+    Protocol,
+    /// The dialing end asked for another key than the one that answered.
     WrongPeer,
+}
+
+/// The base of the codes the endpoint closes a connection with: above every code an application gives
+/// ([`super::Connection::close`] takes a `u32`), so the two never meet.
+const OWN: u64 = 1 << 32;
+
+impl Refusal {
+    /// The code a connection is closed with when admission refuses its peer, or the lists revoke it.
+    pub(crate) fn code(self) -> Option<u64> {
+        let number = match self {
+            Refusal::NoGroup => 1,
+            Refusal::Blocked => 2,
+            Refusal::LeafNotProven => 3,
+            Refusal::Check => 4,
+            Refusal::Garbled => 5,
+            Refusal::Late => 6,
+            Refusal::Revoked => 7,
+            Refusal::Protocol | Refusal::WrongPeer => return None,
+        };
+        Some(OWN + number)
+    }
+
+    /// The refusal a connection's close `code` says, when it is one of the endpoint's.
+    pub(crate) fn of_code(code: u64) -> Option<Refusal> {
+        [
+            Refusal::NoGroup,
+            Refusal::Blocked,
+            Refusal::LeafNotProven,
+            Refusal::Check,
+            Refusal::Garbled,
+            Refusal::Late,
+            Refusal::Revoked,
+        ]
+        .into_iter()
+        .find(|refusal| refusal.code() == Some(code))
+    }
+
+    /// The refusal of the lists' verdict `refused`.
+    pub(crate) fn of_refused(refused: &Refused) -> Refusal {
+        match refused {
+            Refused::NoGroup => Refusal::NoGroup,
+            Refused::Blocked { .. } => Refusal::Blocked,
+        }
+    }
 }
 
 /// What a stream was doing when it failed.
@@ -117,39 +174,18 @@ pub enum Error {
     /// The options cannot be used.
     #[error("binding the endpoint failed: {0}")]
     Options(#[from] crate::config::Error),
-    /// The address is taken, by UDP or by TCP.
-    #[error("binding the endpoint to {address} by {} failed: {source}", if *.tcp { "TCP" } else { "UDP" })]
+    /// The endpoint could not be bound.
+    #[error("binding the endpoint to {address} failed: {reason}")]
     Bind {
         /// The address asked for.
-        address: SocketAddr,
-        /// Whether TCP failed (UDP otherwise).
-        tcp: bool,
-        /// The system's reason.
-        source: io::Error,
-    },
-    /// The TLS or QUIC configuration could not be made.
-    #[error("setting up the endpoint on {address} failed: {reason}")]
-    Setup {
-        /// The endpoint's address.
         address: SocketAddr,
         /// Why.
         reason: String,
     },
-    /// QUIC could not start on the endpoint's sockets.
-    #[error("starting QUIC on {address} failed: {source}")]
-    Start {
-        /// The endpoint's address.
-        address: SocketAddr,
-        /// The reason.
-        source: io::Error,
-    },
     /// The endpoint is closed.
-    #[error("the endpoint on {address} is closed")]
-    Closed {
-        /// The endpoint's address.
-        address: SocketAddr,
-    },
-    /// The dial could not start.
+    #[error("the endpoint is closed")]
+    Closed,
+    /// The dial could not start: no address given or found, or the transport refused it.
     #[error("dialing {at} failed: {reason}")]
     Dial {
         /// The connection.
@@ -165,7 +201,7 @@ pub enum Error {
         /// The ceiling.
         limit: usize,
     },
-    /// The handshake, the checks and the negotiation did not end in time.
+    /// The handshake and admission did not end in time.
     #[error("opening {at} did not end within {limit:?}")]
     Timeout {
         /// The connection.
@@ -185,31 +221,39 @@ pub enum Error {
         /// The reason.
         reason: String,
     },
-    /// The dialing end asked for one node and another answered.
-    #[error("{at} reached node {presented}, not node {asked} as asked")]
+    /// The node at the address proved another key than the one dialed (FR-007).
+    #[error("{at} is refused: the node there is not node {asked}, the one dialed")]
     WrongPeer {
         /// The connection.
         at: At,
-        /// The node asked for.
+        /// The node dialed.
         asked: NodeId,
-        /// The node the key gave.
-        presented: NodeId,
     },
-    /// The peer named another application protocol, or none.
-    #[error("{at} is refused: the peer names {}, and {expected} is required", .named.as_deref().unwrap_or("no protocol"))]
-    Protocol {
+    /// The two ends speak no version in common (FR-005).
+    #[error("{at} has no version in common: this end speaks {ours:?}")]
+    Versions {
         /// The connection.
         at: At,
-        /// The protocol required.
-        expected: String,
-        /// The protocol the peer named.
-        named: Option<String>,
+        /// This end's versions.
+        ours: Vec<u16>,
     },
-    /// The handshake ended without a proven chain.
-    #[error("{at} is refused: the peer proved no chain")]
-    Unproven {
+    /// The admission message of the peer was not one.
+    #[error("the admission of {at} failed: {why}")]
+    Garbled {
         /// The connection.
         at: At,
+        /// Why.
+        why: Garbled,
+    },
+    /// The leaf of the peer's chain carries another key than the one its handshake proved.
+    #[error("{at} is refused: its chain's leaf is node {leaf}, and the handshake proved node {proven}")]
+    LeafNotProven {
+        /// The connection.
+        at: At,
+        /// The node of the leaf's key.
+        leaf: NodeId,
+        /// The node of the proven key.
+        proven: NodeId,
     },
     /// The lists do not admit the proven peer.
     #[error("{at} is refused: {refused}")]
@@ -220,38 +264,22 @@ pub enum Error {
         refused: Refused,
     },
     /// The application's check refused the peer.
-    #[error("{at} is refused by the application's check: {reason}")]
+    #[error("{at} is refused by the application's check, with code {code}")]
     Rejected {
         /// The connection.
         at: At,
-        /// The check's reason.
-        reason: String,
+        /// The check's code.
+        code: u32,
     },
-    /// The peer refused this end after the handshake.
-    #[error("{at} was refused by the peer{}", .reason.as_deref().map(|reason| format!(": {reason}")).unwrap_or_default())]
+    /// The peer refused this end, at admission or before.
+    #[error("{at} was refused by the peer{}", .refusal.map(|refusal| format!(" ({refusal:?})")).unwrap_or_default())]
     RefusedBy {
         /// The connection.
         at: At,
-        /// The cause, when known.
-        reason: Option<String>,
-    },
-    /// The two ends speak no version in common.
-    #[error("{at} has no version in common: this end speaks {ours:?}, the peer {theirs:?}")]
-    Versions {
-        /// The connection.
-        at: At,
-        /// This end's versions.
-        ours: Vec<u16>,
-        /// The peer's versions.
-        theirs: Vec<u16>,
-    },
-    /// A message of the negotiation was not one.
-    #[error("the version negotiation of {at} failed: {why}")]
-    Negotiation {
-        /// The connection.
-        at: At,
-        /// Why.
-        why: Garbled,
+        /// The refusal, when the peer's close code says it.
+        refusal: Option<Refusal>,
+        /// The cause.
+        reason: String,
     },
     /// A stream failed.
     #[error("{op} of {at} failed: {reason}")]
@@ -297,21 +325,20 @@ pub enum Error {
         /// Why.
         reason: String,
     },
-    /// The generator failed.
-    #[error("setting up the endpoint failed: {0}")]
-    Random(#[from] crate::random::RandomError),
 }
 
 impl Error {
     /// What refused the connection, when a refusal ended it.
     pub fn refusal(&self) -> Option<Refusal> {
         match self {
-            Error::Handshake { refusal, .. } => *refusal,
+            Error::Handshake { refusal, .. } | Error::RefusedBy { refusal, .. } => *refusal,
             Error::WrongPeer { .. } => Some(Refusal::WrongPeer),
-            Error::Protocol { .. } => Some(Refusal::Protocol),
-            Error::Unproven { .. } => Some(Refusal::Certificate),
-            Error::Barred { .. } => Some(Refusal::Barred),
+            Error::Versions { .. } => Some(Refusal::Protocol),
+            Error::Garbled { .. } => Some(Refusal::Garbled),
+            Error::LeafNotProven { .. } => Some(Refusal::LeafNotProven),
+            Error::Barred { refused, .. } => Some(Refusal::of_refused(refused)),
             Error::Rejected { .. } => Some(Refusal::Check),
+            Error::Timeout { .. } => Some(Refusal::Late),
             _ => None,
         }
     }

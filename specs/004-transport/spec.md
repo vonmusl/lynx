@@ -161,90 +161,90 @@ timeout and see the connection end as silent.
 
 ### Functional Requirements
 
-- **FR-001** `[pending]` — The system MUST offer an endpoint bound to one UDP address and port — an unspecified address meaning every IPv6 and IPv4 address of the host —, from which the application dials a peer by its public key, at the IP addresses and ports it gives — always both, never an address alone, since every node may listen on a port of its own — or at those a lookup finds, and accepts whoever dials; says the IP addresses and ports it listens on; and closes.
+- **FR-001** `[implemented]` — The system MUST offer an endpoint bound to one UDP address and port — an unspecified address meaning every IPv6 and IPv4 address of the host —, from which the application dials a peer by its public key, at the IP addresses and ports it gives — always both, never an address alone, since every node may listen on a port of its own — or at those a lookup finds, and accepts whoever dials; says the IP addresses and ports it listens on; and closes.
   - **Standard**: [RFC-9000] §5 (clause not verified)
-  - **Code**: —
-  - **Test**: —
-- **FR-002** `[pending]` — The system MUST open every connection with the TLS 1.3 handshake inside QUIC version 1, each end proving its Ed25519 key as a raw public key, with no certificate in the handshake; agree only the sntrup761 + X25519 hybrid key exchange — under the TLS group number the instance is configured with, the private-use number 0xFE31 by default, the session secret depending on both halves —, refusing a peer that does not offer it; offer and accept ChaCha20-Poly1305 as the only suite, refusing a peer that does not offer it; and protect the Initial packets as QUIC fixes them, with AES-128-GCM, which is never offered as a suite (AD-05).
+  - **Code**: `crates/lynx-core/src/transport/endpoint.rs`
+  - **Test**: `crates/lynx-core/src/transport/tests.rs`
+- **FR-002** `[implemented]` — The system MUST open every connection with the TLS 1.3 handshake inside QUIC version 1, each end proving its Ed25519 key as a raw public key, with no certificate in the handshake; agree only the sntrup761 + X25519 hybrid key exchange — under the TLS group number the instance is configured with, the private-use number 0xFE31 by default, the session secret depending on both halves —, refusing a peer that does not offer it; offer and accept ChaCha20-Poly1305 as the only suite, refusing a peer that does not offer it; and protect the Initial packets as QUIC fixes them, with AES-128-GCM, which is never offered as a suite (AD-05).
   - **Standard**: [RFC-8446] §4.2.7 · [RFC-7250] §4.1 · [RFC-9001] §5 · [RFC-8439] §2.8 · [NTRU-PRIME] · [RFC-7748] §5 (clause not verified)
-  - **Code**: —
-  - **Test**: —
-- **FR-003** `[pending]` — The system MUST take, as an end's credentials, its identity key and its chain — its links, leaf first, the leaf's key the identity's public key, up to an authority the peer holds, or none when its own key is one —, refusing credentials whose two parts do not match; use the same credentials when dialing and when accepting; and wipe the key and every copy when it stops being used.
+  - **Code**: `crates/lynx-core/src/tls/mod.rs`, `crates/lynx-core/src/tls/kx.rs`, `crates/lynx-core/src/transport/endpoint.rs`, `patches/iroh-1.5.0/0001-quic-initial-suite.patch`, `patches/iroh-relay-1.5.0/0001-quic-initial-suite.patch`
+  - **Test**: `crates/lynx-core/src/tls/tests.rs`, `crates/lynx-core/src/tls/kx/tests.rs`, `crates/lynx-core/src/transport/tests.rs`
+- **FR-003** `[implemented]` — The system MUST take, as an end's credentials, its identity key and its chain — its links, leaf first, the leaf's key the identity's public key, up to an authority the peer holds, or none when its own key is one —, refusing credentials whose two parts do not match; use the same credentials when dialing and when accepting; and wipe the key and every copy when it stops being used.
   - **Standard**: [RFC-8446] §4.4.2 (clause not verified)
-  - **Code**: —
-  - **Test**: —
-- **FR-004** `[pending]` — The system MUST, right after the handshake and before any application data, have each end send its chain to the other as one bounded message on the connection's first stream; validate the chain received (`specs/002-chains`), refuse it when its leaf's key is not the key the handshake proved, and judge the proven peer against the whitelist and the blacklist (`specs/003-membership`) and the application's own check; and close a connection that is not admitted, with the refusal's code, before the application learns of it, the other end learning the refusal.
+  - **Code**: `crates/lynx-core/src/tls/mod.rs`, `crates/lynx-core/src/transport/endpoint.rs`
+  - **Test**: `crates/lynx-core/src/tls/tests.rs`
+- **FR-004** `[implemented]` — The system MUST, right after the handshake and before any application data, have each end send its chain to the other as one bounded message on the connection's first stream; validate the chain received (`specs/002-chains`), refuse it when its leaf's key is not the key the handshake proved, and judge the proven peer against the whitelist and the blacklist (`specs/003-membership`) and the application's own check; and close a connection that is not admitted, with the refusal's code, before the application learns of it, the other end learning the refusal.
   - **Standard**: [RFC-8446] §4.4.3 (clause not verified)
-  - **Code**: —
-  - **Test**: —
-- **FR-005** `[pending]` — The system MUST name, in the handshake, the application protocol of the use together with its version — the use's name, a slash and the version number —, the dialing end offering the versions the application gives it, newest first, at most 16, and the accepting end taking the first of them it also speaks; refuse in the handshake, before any stream, a peer with no version in common; and tell the application the version agreed.
+  - **Code**: `crates/lynx-core/src/transport/admit.rs`
+  - **Test**: `crates/lynx-core/src/transport/admit.rs`, `crates/lynx-core/src/transport/tests.rs`
+- **FR-005** `[implemented]` — The system MUST name, in the handshake, the application protocol of the use together with its version — the use's name, a slash and the version number —, the dialing end offering the versions the application gives it, newest first, at most 16, and the accepting end taking the first of them it also speaks; refuse in the handshake, before any stream, a peer with no version in common; and tell the application the version agreed.
   - **Standard**: [RFC-7301] §3.2 (clause not verified)
-  - **Code**: —
-  - **Test**: —
-- **FR-006** `[pending]` — The system MUST NOT resume a session: no ticket is issued or accepted, no early data is sent or read, and every handshake is full; and the server name MUST NOT travel in the clear.
+  - **Code**: `crates/lynx-core/src/transport/admit.rs`, `crates/lynx-core/src/transport/endpoint.rs`
+  - **Test**: `crates/lynx-core/src/transport/admit.rs`, `crates/lynx-core/src/transport/tests.rs`
+- **FR-006** `[implemented]` — The system MUST NOT resume a session: no ticket is issued or accepted, no early data is sent or read, and every handshake is full; and the server name MUST NOT travel in the clear.
   - **Standard**: [RFC-8446] §2.2 · [RFC-9325] §4 (clause not verified)
-  - **Code**: —
-  - **Test**: —
-- **FR-007** `[pending]` — The system MUST let the dialing end name the node it wants by its public key — its identifier and address following from it —, and end the handshake, with no connection, when the key the other end proves is not that one, telling the dialing end the key it asked for.
+  - **Code**: `crates/lynx-core/src/transport/endpoint.rs`, `patches/iroh-1.5.0/0002-session-resumption.patch`
+  - **Test**: `crates/lynx-core/src/transport/tests.rs`
+- **FR-007** `[implemented]` — The system MUST let the dialing end name the node it wants by its public key — its identifier and address following from it —, and end the handshake, with no connection, when the key the other end proves is not that one, telling the dialing end the key it asked for.
   - **Standard**: [RFC-8446] §6.2 (clause not verified)
-  - **Code**: —
-  - **Test**: —
-- **FR-009** `[pending]` — The system MUST give, of every connection, the peer the handshake proved and admission accepted — the chain it presented, its public key, its identifier and address, and the group it was admitted into —, the IP address and port it is reached at now, and nothing more about who it is.
+  - **Code**: `crates/lynx-core/src/transport/endpoint.rs`, `crates/lynx-core/src/transport/admit.rs`
+  - **Test**: `crates/lynx-core/src/transport/tests.rs`
+- **FR-009** `[implemented]` — The system MUST give, of every connection, the peer the handshake proved and admission accepted — the chain it presented, its public key, its identifier and address, and the group it was admitted into —, the IP address and port it is reached at now, and nothing more about who it is.
   - **Standard**: —
-  - **Code**: —
-  - **Test**: —
-- **FR-010** `[pending]` — The system MUST let either end of a connection open bidirectional streams, each beginning with a one-byte tag the opening end writes and the other end receives when accepting it; cap at the number the application gives the streams the peer keeps open at once, besides the one admission uses; and, when more than one stream has something to send, send first the one with the higher priority the application gave it.
+  - **Code**: `crates/lynx-core/src/transport/mod.rs`
+  - **Test**: `crates/lynx-core/src/transport/tests.rs`
+- **FR-010** `[implemented]` — The system MUST let either end of a connection open bidirectional streams, each beginning with a one-byte tag the opening end writes and the other end receives when accepting it; cap at the number the application gives the streams the peer keeps open at once, besides the one admission uses; and, when more than one stream has something to send, send first the one with the higher priority the application gave it.
   - **Standard**: [RFC-9000] §4.6 (clause not verified)
-  - **Code**: —
-  - **Test**: —
-- **FR-011** `[pending]` — The system MUST carry whole messages on a stream, each preceded by its length; send in one write all the messages the application gives at once; hand a message to the application only when it has arrived whole, and the end when the peer finishes the stream; refuse, sending nothing, a message larger than the cap the application gives, naming the size and the cap; and end the connection that receives a message larger than that cap.
+  - **Code**: `crates/lynx-core/src/transport/mod.rs`, `crates/lynx-core/src/transport/stream.rs`
+  - **Test**: `crates/lynx-core/src/transport/tests.rs`
+- **FR-011** `[implemented]` — The system MUST carry whole messages on a stream, each preceded by its length; send in one write all the messages the application gives at once; hand a message to the application only when it has arrived whole, and the end when the peer finishes the stream; refuse, sending nothing, a message larger than the cap the application gives, naming the size and the cap; and end the connection that receives a message larger than that cap.
   - **Standard**: [NIST-800-53] SI-10 (clause not verified)
-  - **Code**: —
-  - **Test**: —
-- **FR-012** `[pending]` — The system MUST let either end of a connection send and receive unreliable datagrams on it once it is admitted, each delivered whole or not at all; refuse a datagram larger than the connection's current maximum, naming the maximum; tell the application that maximum as it changes; and bound what it holds of datagrams received and not yet taken.
+  - **Code**: `crates/lynx-core/src/transport/stream.rs`
+  - **Test**: `crates/lynx-core/src/transport/tests.rs`
+- **FR-012** `[implemented]` — The system MUST let either end of a connection send and receive unreliable datagrams on it once it is admitted, each delivered whole or not at all; refuse a datagram larger than the connection's current maximum, naming the maximum; tell the application that maximum as it changes; and bound what it holds of datagrams received and not yet taken.
   - **Standard**: [RFC-9221] §5 (clause not verified)
-  - **Code**: —
-  - **Test**: —
-- **FR-013** `[pending]` — The system MUST cap the endpoint's connections at the number the application gives, counting the open ones and the ones opening; refuse the one over the cap before the handshake, telling the application of each refused dial once; give up an opening — handshake and admission — that does not end within the deadline the application gives; and bound what it holds of connections still on their way in.
+  - **Code**: `crates/lynx-core/src/transport/mod.rs`, `crates/lynx-core/src/transport/endpoint.rs`
+  - **Test**: `crates/lynx-core/src/transport/tests.rs`
+- **FR-013** `[implemented]` — The system MUST cap the endpoint's connections at the number the application gives, counting the open ones and the ones opening; refuse the one over the cap before the handshake, telling the application of each refused dial once; give up an opening — handshake and admission — that does not end within the deadline the application gives; and bound what it holds of connections still on their way in.
   - **Standard**: [NIST-800-53] SC-5 · [RFC-9000] §8.1 (clause not verified)
-  - **Code**: —
-  - **Test**: —
-- **FR-014** `[pending]` — The system MUST end a connection on which nothing arrives for the idle time the application gives; let the application close a connection with a code; and say how every connection ended — by silence, by a close with its code and the side that closed, by a revocation, or by a failure.
+  - **Code**: `crates/lynx-core/src/transport/mod.rs`, `crates/lynx-core/src/transport/endpoint.rs`
+  - **Test**: `crates/lynx-core/src/transport/tests.rs`
+- **FR-014** `[implemented]` — The system MUST end a connection on which nothing arrives for the idle time the application gives; let the application close a connection with a code; and say how every connection ended — by silence, by a close with its code and the side that closed, by a revocation, or by a failure.
   - **Standard**: [RFC-9000] §10.1 (clause not verified)
-  - **Code**: —
-  - **Test**: —
-- **FR-015** `[pending]` — The system MUST keep every connection, and each path it uses, alive with signs of life every 5 s — the transport's heartbeat, below the shortest common NAT binding timeout —, so that a connection ends as silent only when its peer is gone or unreachable.
+  - **Code**: `crates/lynx-core/src/transport/mod.rs`, `crates/lynx-core/src/transport/endpoint.rs`
+  - **Test**: `crates/lynx-core/src/transport/tests.rs`
+- **FR-015** `[field validation]` — The system MUST keep every connection, and each path it uses, alive with signs of life every 5 s — the transport's heartbeat, below the shortest common NAT binding timeout —, so that a connection ends as silent only when its peer is gone or unreachable.
   - **Standard**: [RFC-9000] §10.1.2 · [RFC-8085] §3.5 (clause not verified)
-  - **Code**: —
-  - **Test**: —
-- **FR-018** `[pending]` — The system MUST draw every random value of the TLS handshake — its random fields, the key shares and the hybrid's encapsulation — from the randomness interface (`specs/001-keys-and-identity`); the transport's own random values come from its generator (AD-06); and issue no address-validation token and send no Retry.
+  - **Code**: `crates/lynx-core/src/transport/endpoint.rs`
+  - **Test**: no test
+- **FR-018** `[implemented]` — The system MUST draw every random value of the TLS handshake — its random fields, the key shares and the hybrid's encapsulation — from the randomness interface (`specs/001-keys-and-identity`); the transport's own random values come from its generator (AD-06); and issue no address-validation token and send no Retry.
   - **Standard**: [RFC-8446] §4.1.2 · [RFC-9000] §8.1 (clause not verified)
-  - **Code**: —
-  - **Test**: —
-- **FR-020** `[pending]` — The system MUST show the application only the endpoint, its connections, streams, datagrams, options, events and errors — no type of the transport, of the QUIC library, of the TLS library, of the table or of a network socket, no packet, token, record or route.
+  - **Code**: `crates/lynx-core/src/tls/mod.rs`, `crates/lynx-core/src/transport/endpoint.rs`
+  - **Test**: `crates/lynx-core/src/tls/tests.rs`, `crates/lynx-core/src/transport/tests.rs`
+- **FR-020** `[implemented]` — The system MUST show the application only the endpoint, its connections, streams, datagrams, options, events and errors — no type of the transport, of the QUIC library, of the TLS library, of the table or of a network socket, no packet, token, record or route.
   - **Standard**: —
-  - **Code**: —
-  - **Test**: —
-- **FR-021** `[pending]` — The system MUST publish the endpoint's events as a subscription — a connection opened, a connection ended and how, a peer's group changed, a dial refused over the cap, a peer refused at admission —, delivering each one when it happens.
+  - **Code**: `crates/lynx-core/src/transport/mod.rs`, `tests/contracts/wrapped-libraries.sh`
+  - **Test**: `tests/contracts/wrapped-libraries.sh`
+- **FR-021** `[implemented]` — The system MUST publish the endpoint's events as a subscription — a connection opened, a connection ended and how, a peer's group changed, a dial refused over the cap, a peer refused at admission —, delivering each one when it happens.
   - **Standard**: —
-  - **Code**: —
-  - **Test**: —
-- **FR-024** `[pending]` — The system MUST report every failure of this domain as a typed error of its module that says the operation — bind, dial, look up, accept, handshake, admit, send, receive —, the address or the peer, the cause, and the limit involved.
+  - **Code**: `crates/lynx-core/src/transport/mod.rs`, `crates/lynx-core/src/transport/endpoint.rs`
+  - **Test**: `crates/lynx-core/src/transport/tests.rs`
+- **FR-024** `[implemented]` — The system MUST report every failure of this domain as a typed error of its module that says the operation — bind, dial, look up, accept, handshake, admit, send, receive —, the address or the peer, the cause, and the limit involved.
   - **Standard**: [NIST-800-53] SI-11 (clause not verified)
-  - **Code**: —
-  - **Test**: —
-- **FR-025** `[pending]` — The system MUST, when the instance enables the public table — the default —, publish the node's own IP addresses and ports in the Mainline distributed table, in a record its identity key signs, renewing it while the endpoint runs and whenever its addresses change; look up there the addresses of a peer dialed by key alone; and ignore a record whose signature does not verify, that another key signed, or that is older than one already seen. What a lookup finds is a hint: the handshake still proves the key.
+  - **Code**: `crates/lynx-core/src/transport/error.rs`, `crates/lynx-core/src/transport/admit.rs`
+  - **Test**: `crates/lynx-core/src/transport/tests.rs`
+- **FR-025** `[implemented]` — The system MUST, when the instance enables the public table — the default —, publish the node's own IP addresses and ports in the Mainline distributed table, in a record its identity key signs, renewing it while the endpoint runs and whenever its addresses change; look up there the addresses of a peer dialed by key alone; and ignore a record whose signature does not verify, that another key signed, or that is older than one already seen. What a lookup finds is a hint: the handshake still proves the key.
   - **Standard**: [BEP-0005] · [BEP-0044] · [LIT-PKARR] (clause not verified)
-  - **Code**: —
-  - **Test**: —
-- **FR-026** `[pending]` — The system MUST publish, in its record, its IP addresses and ports and nothing else — no chain, group, peer or name —; and publish nothing and look up nothing when the instance disables the table.
+  - **Code**: `crates/lynx-core/src/transport/table.rs`, `crates/lynx-core/src/transport/endpoint.rs`
+  - **Test**: `crates/lynx-core/src/transport/tests.rs`
+- **FR-026** `[implemented]` — The system MUST publish, in its record, its IP addresses and ports and nothing else — no chain, group, peer or name —; and publish nothing and look up nothing when the instance disables the table.
   - **Standard**: —
-  - **Code**: —
-  - **Test**: —
-- **FR-027** `[pending]` — The system MUST, when the instance enables it — the default —, ask the local router to map the endpoint's port, by the port-mapping protocols routers speak, and offer the mapped address and port as one of the node's own; and ask nothing when the instance disables it.
+  - **Code**: `crates/lynx-core/src/transport/table.rs`
+  - **Test**: `crates/lynx-core/src/transport/tests.rs`
+- **FR-027** `[field validation]` — The system MUST, when the instance enables it — the default —, ask the local router to map the endpoint's port, by the port-mapping protocols routers speak, and offer the mapped address and port as one of the node's own; and ask nothing when the instance disables it.
   - **Standard**: [RFC-6887] (clause not verified)
-  - **Code**: —
-  - **Test**: —
+  - **Code**: `crates/lynx-core/src/transport/endpoint.rs`
+  - **Test**: no test
 
 ### Key Entities
 

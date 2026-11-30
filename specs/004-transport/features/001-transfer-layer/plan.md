@@ -1,6 +1,6 @@
 # Implementation Plan: The transfer layer of lynx-core, on iroh
 
-**Branch**: `feature/001-transfer-layer` | **Specification**: [004-transport](spec.md), with [001-keys-and-identity](../001-keys-and-identity/spec.md), [002-chains](../002-chains/spec.md), [003-membership](../003-membership/spec.md), [005-configuration](../005-configuration/spec.md)
+**Branch**: `feature/001-transfer-layer` | **Specification**: [004-transport](../../spec.md), with [001-keys-and-identity](../../../001-keys-and-identity/spec.md), [002-chains](../../../002-chains/spec.md), [003-membership](../../../003-membership/spec.md), [005-configuration](../../../005-configuration/spec.md)
 
 **Input**: every `[pending]` requirement of the five domains above — the whole of `specs/deviations.md`
 
@@ -60,7 +60,7 @@ the maintainer; the transport's own draws, 004 AD-06; the patches, 004 AD-05.
 **Hosts and networks**: port mapping against real routers and the public table on the real Internet
 are field items of 004 (`checklists/field.md`); the tests run the table on loopback.
 
-**Tests**: unit tests in each module; the socket suites in `crates/lynx-core/tests/`; keys and chains by
+**Tests**: unit tests in each module; the socket suites in `crates/lynx-core/src/transport/tests.rs`; keys and chains by
 `scripts/chain.sh` (openssl) in the test container; everything in the build image with no network,
 iroh's patched sources prepared beforehand by `scripts/patched.sh` with the network.
 
@@ -164,7 +164,7 @@ crates/lynx-core/src/transport/stream.rs   # tagged streams of whole messages
 crates/lynx-core/src/transport/table.rs    # the Mainline table (feature table)
 crates/lynx-core/src/transport/error.rs
 crates/lynx-core/src/config/{mod,toml}.rs
-crates/lynx-core/tests/transport.rs        # socket suites
+crates/lynx-core/src/transport/tests.rs    # socket suites
 tests/contracts/cargo-deps.sh              # the closed list, the ceiling, the patched packages
 tests/contracts/wrapped-libraries.sh
 docs/transport.md docs/tls.md docs/chain.md docs/patches.md docs/organization.md

@@ -40,8 +40,8 @@ It runs the Spec Kit CLI one-off, at the version pinned in `specs/agent-setup.sh
 
 | Crate | What it is |
 |---|---|
-| `lynx-net` | The library: identity (a key, its 120-bit identifier, its `fd00::/8` address and its UUID), chain validation against a root, the whitelist and the signed blacklist, and the transport — QUIC with mutual TLS 1.3, one end-to-end cipher, a post-quantum hybrid key exchange. It persists nothing and generates no certificate (constitution, Principle I). |
-| `lynx-vpn` | An application on `lynx-net`, built as the binary `lynx`: the tunnel device, the routing of packets between `fd00::/8` addresses and peers, and the command line. |
+| `lynx-core` | The library: identity (a key, its 120-bit identifier, its `fd00::/8` address and its UUID), chains of Ed25519 keys validated against an authority, the whitelist and the blacklist, and the transport — iroh's protocol, QUIC with mutual TLS 1.3 and raw public keys, one end-to-end cipher, a post-quantum hybrid key exchange. It persists nothing, makes no key and signs no link (constitution, Principle I). |
+| `lynx-vpn` | An application on `lynx-core`, built as the binary `lynx`: the tunnel device, the routing of packets between `fd00::/8` addresses and peers, and the command line. |
 
 The domains, one specification each, are under `specs/`; `README.md` is the introduction; `docs/` has one document per module — the how and the why — and `docs/organization.md` maps every folder and file and holds the rules that cross modules.
 
@@ -94,8 +94,8 @@ The native suites never run on the host: `tests/native.sh` runs them in the buil
 ```markdown
 - **FR-007** `[implemented]` — The system MUST refuse every declared length above 4 MiB.
   - **Standard**: [ETSI-303-645] §5.13-1B · [NIST-800-53] SI-10
-  - **Code**: `crates/lynx-net/src/transport/stream.rs`
-  - **Test**: `crates/lynx-net/src/transport/tests.rs`
+  - **Code**: `crates/lynx-core/src/transport/stream.rs`
+  - **Test**: `crates/lynx-core/src/transport/tests.rs`
 ```
 
 | Part | Rule |
@@ -151,12 +151,12 @@ The constitution is amended with `/speckit-constitution`, and only by the mainta
 
 These are the constitution's hard rules, with the detail an author needs.
 
-- **lynx persists nothing and generates no identity** (Principle I, hard rule 3). `lynx-net` writes no file, keeps no key store and reads no environment variable for configuration; it receives its configuration as the structures it declares, and offers a TOML parser into them. It never makes a key pair or a certificate for an identity: it validates a chain, under its predefined profile, against the root it is given. Certificates are made externally — this repository's scripts and tests use openssl; an implementor may use any tool.
-- **Errors are typed and explicit.** Each module has one error enum (`thiserror`); every failure is a variant. Each message says **what operation failed, on what, why (the cause is carried as the source and shown), and the limit or value involved**. `anyhow` is not a dependency of `lynx-net`; an application may use it above the library.
-- **Cryptography only through `lynx-net`'s own modules**, and only with the primitives of constitution Principle III: ChaCha20-Poly1305 as the only TLS 1.3 suite, sntrup761 + X25519 for the key exchange, Ed25519 for signatures and certificates, BLAKE3 for hashing, key derivation and identifiers. Bernstein's primitives first; never AES (beyond QUIC's Initial and Retry packets), RSA, or a NIST curve in a key exchange.
-- **Every random byte comes from the randomness interface** — the trait the application implements and hands to `lynx-net`, with the operating system's generator as the implementation lynx ships. No module draws from another source.
+- **lynx persists nothing and generates no identity** (Principle I, hard rule 3). `lynx-core` writes no file, keeps no key store and reads no environment variable for configuration; it receives its configuration as the structures it declares, and offers a TOML parser into them. It never makes a key pair or signs a link: it validates a chain of keys, under its predefined format, against the authorities it is given. Keys and chains are made externally — this repository's scripts and tests use openssl (`scripts/chain.sh`); an implementor may use any tool that signs the same bytes.
+- **Errors are typed and explicit.** Each module has one error enum (`thiserror`); every failure is a variant. Each message says **what operation failed, on what, why (the cause is carried as the source and shown), and the limit or value involved**. `anyhow` is not a dependency of `lynx-core`; an application may use it above the library.
+- **Cryptography only through `lynx-core`'s own modules**, and only with the primitives of constitution Principle III: ChaCha20-Poly1305 as the only TLS 1.3 suite, sntrup761 + X25519 for the key exchange, Ed25519 for keys, signatures and the links of a chain, BLAKE3 for hashing, key derivation and identifiers. Bernstein's primitives first; never AES (beyond QUIC's Initial and Retry packets), RSA, or a NIST curve in a key exchange.
+- **Every random byte comes from the randomness interface** — the trait the application implements and hands to `lynx-core`, with the operating system's generator as the implementation lynx ships. No module draws from another source.
 - **No cryptographic implementation, TLS stack or QUIC stack is added or replaced without asking the maintainer first**, with its audit status (Principle IV). An unaudited one is an Accepted Deviation of the specification that uses it.
-- **The library wraps what is complex, opaquely** (Principle IX). The QUIC stack, the TLS stack, the post-quantum and curve implementations and the chain validator are each named only inside their own module of `lynx-net`, and no public signature exposes any of them; replacing one is a change inside that module alone.
+- **The library wraps what is complex, opaquely** (Principle IX). The transport and its QUIC stack, the TLS stack, and the post-quantum and curve implementations are each named only inside their own module of `lynx-core`, and no public signature exposes any of them; replacing one is a change inside that module alone.
 - **Every input from outside has a bound**: lengths, message sizes, connect, handshake, idle and reply times, connection counts.
 - **No private function calls a public function of the same module.** **A function appears after every function it calls.** **Shared state changes through one function.** **Loop state lives in the loop.**
 - **Every function has a `///` comment stating its intent**, how it relates to its neighbours, and the reason for a choice that is not obvious. A comment that describes behaviour that no longer exists is fixed in the same change.
@@ -171,7 +171,8 @@ These are the constitution's hard rules, with the detail an author needs.
 - **Every build is incremental, in a container as on the host** (hard rule 23). A build with nothing changed ends in seconds; `cargo build -v` names the cause of a rebuild in its `Dirty` lines.
 - **Clean up what is no longer used.** At the end of a task at the latest, remove what the task made and no longer uses: test images, superseded tags of the build image, stopped containers, scratch copies and their build folders. Say what was removed. The maintainer's own images and folders are removed only when they ask; list them as candidates instead. Before a large build, look at the free disk (`df -h /`, `podman system df`).
 - **Every image pulled from a registry names its registry and a version** — `docker.io/library/alpine:3.22`, never `alpine:3.22`, `:latest` or `:stable` — and every image the repository builds is `localhost/…`. `tests/contracts/image-pins.sh` reads every `FROM` and every `podman run`, `create`, `pull` and `build --tag` of the scripts.
-- **Every connection is mutual TLS 1.3 over QUIC**, validated against the root the application gives, with no session resumption, no early data and no server name in the clear.
+- **Every connection is mutual TLS 1.3 over QUIC**, with raw public keys, its peer admitted by a chain validated against the authorities the application gives, with no session resumption, no early data and no server name in the clear.
+- **A crate that falls short is patched in the open** (Principle XI): a patch file under `patches/<name>-<version>/`, applied to the crates.io release whose checksum is recorded there, by `scripts/patched.sh`, written as an Accepted Deviation. Never a git dependency, never a fork.
 - **A security issue is fixed on the branch in hand**, never left `[pending]` and never moved to a later branch; only the maintainer says one waits.
 - **Tests use throwaway keys and roots in containers with no route out.**
 

@@ -1,616 +1,290 @@
-//! The tests of the transport: real endpoints on loopback, with the credentials of the throwaway chains
-//! `scripts/certs.sh testset` makes (spec 004).
+//! The socket suite of the transport: real endpoints on loopback, with the throwaway keys and chains
+//! `scripts/chain.sh testset` makes (spec 004). They run in the test container, with no route out.
 
-use std::net::{Ipv4Addr, SocketAddr};
+use std::net::SocketAddr;
 use std::sync::Arc;
 use std::sync::atomic::Ordering;
 use std::time::Duration;
 
-use tokio::time::timeout;
-
 use super::*;
-use crate::cert::tests::{load, one};
-use crate::cert::ValidityCheck;
-use crate::config::{KeepAlive, Options};
+use crate::chain::tests::{chain, key};
+use crate::config::{Options, Table};
 use crate::lists::{Blacklist, Group, GroupName, Lists, Whitelist};
-use crate::random::{OsRandom, SharedRandom};
-use crate::tls::tests::{counting, credentials};
+use crate::random::SharedRandom;
+use crate::tls::tests::{counting, credentials, identity};
 
-/// How long a test waits for anything before it fails.
-const PATIENCE: Duration = Duration::from_secs(20);
-
-/// The options of the tests: a free port on loopback, everything else recommended.
+/// The options of the tests: loopback, no table, no port mapping.
 fn options() -> Options {
-    Options { listen: SocketAddr::from((Ipv4Addr::LOCALHOST, 0)), ..Options::default() }
+    Options { listen: "127.0.0.1:0".parse().unwrap(), table: Table { enabled: false, bootstrap: Vec::new() }, port_mapping: false, ..Options::default() }
 }
 
 /// The lists of the tests: the nodes under the root, to depth 2, as group 0.
 fn lists() -> Lists {
-    Lists::new(Whitelist::new(vec![Group::new(one("root.pem"), 2, GroupName(0))]), Blacklist::default(), ValidityCheck::HostClock)
+    Lists::new(Whitelist::new(vec![Group::new(key("root"), 2, GroupName(0))]), Blacklist::default())
 }
 
-/// The endpoint of the throwaway identity `name`, with `options` and `lists`.
-fn endpoint(name: &str, options: Options, lists: Lists) -> Endpoint {
-    let random: SharedRandom = Arc::new(OsRandom);
-    Endpoint::bind(options, credentials(name), lists, random, None).unwrap()
+/// The endpoint of the throwaway node `name`, with `options`, `lists` and `check`.
+async fn endpoint_with(name: &str, options: Options, lists: Lists, check: Option<Check>) -> Endpoint {
+    let random: SharedRandom = counting();
+    Endpoint::bind(options, credentials(name), lists, random, check).await.unwrap_or_else(|error| panic!("binding {name}: {error}"))
 }
 
-/// `future`, or the test's failure when it takes too long.
-async fn soon<T>(future: impl std::future::Future<Output = T>) -> T {
-    timeout(PATIENCE, future).await.expect("the test waited too long")
+/// The endpoint of the throwaway node `name`, with the tests' options and lists.
+async fn endpoint(name: &str) -> Endpoint {
+    endpoint_with(name, options(), lists(), None).await
 }
 
-/// A connection from `dialer` to `acceptor`, and the acceptor's side of it.
-async fn connected(dialer: &Endpoint, acceptor: &Endpoint) -> (Connection, Connection) {
-    let (dialed, accepted) = tokio::join!(dialer.dial(acceptor.local()), acceptor.accept());
-    (dialed.unwrap(), accepted.unwrap().unwrap())
+/// Where `endpoint` is reached on loopback.
+fn at(endpoint: &Endpoint) -> Vec<SocketAddr> {
+    endpoint.local()
 }
 
-/// FR-001, FR-009: one endpoint dials and accepts on one port, both ways, and each end sees the other's
-/// proven identity.
-#[tokio::test]
-async fn one_endpoint_dials_and_accepts_both_ways() {
-    let (a, b) = (endpoint("node-a", options(), lists()), endpoint("node-b", options(), lists()));
-    let (ab, ba) = soon(connected(&a, &b)).await;
-    assert_eq!(ab.peer().id(), credentials("node-b").id());
-    assert_eq!(ba.peer().id(), credentials("node-a").id());
-    assert_eq!(ba.peer().address(), credentials("node-a").id().address());
-    assert_eq!(ab.peer().group(), GroupName(0));
-    let (ba2, ab2) = soon(connected(&b, &a)).await;
-    assert_eq!(ba2.peer().id(), credentials("node-a").id());
-    assert_eq!(ab2.peer().id(), credentials("node-b").id());
-    assert_eq!(ab.remote(), b.local());
+/// `dialing` dials `accepting`, the node `name`, and `accepting` takes the connection.
+async fn connect(dialing: &Endpoint, accepting: &Endpoint, name: &str) -> (Connection, Connection) {
+    let locators = at(accepting);
+    let (dialed, accepted) = tokio::join!(dialing.dial(key(name), &locators), accepting.accept());
+    (dialed.unwrap_or_else(|error| panic!("dialing {name}: {error}")), accepted.expect("an accepted connection"))
 }
 
-/// FR-004: a peer whose chain fits no group is refused in the handshake, on both sides.
-#[tokio::test]
-async fn a_stranger_is_refused() {
-    let (stranger, b) = (endpoint("stranger", options(), lists()), endpoint("node-b", options(), lists()));
-    let (dialed, accepted) = soon(async { tokio::join!(stranger.dial(b.local()), b.accept()) }).await;
-    assert!(dialed.is_err());
-    assert!(accepted.unwrap().is_err());
+/// FR-001, FR-002, FR-009: two endpoints connect both ways on one port each, each seeing the other's
+/// proven key, identifier, address and group — over ChaCha20-Poly1305 alone, which the provider offers.
+#[tokio::test(flavor = "multi_thread")]
+async fn two_endpoints_connect_both_ways() {
+    let (a, b) = (endpoint("node-a").await, endpoint("node-b").await);
+    let (to_b, from_a) = connect(&a, &b, "node-b").await;
+    assert_eq!(to_b.peer().public_key(), key("node-b"));
+    assert_eq!(from_a.peer().id(), key("node-a").id());
+    assert_eq!(from_a.peer().address(), key("node-a").id().address());
+    assert_eq!(from_a.peer().group(), GroupName(0));
+    assert_eq!(from_a.peer().chain(), &chain("node-a"));
+    let (to_a, _) = connect(&b, &a, "node-a").await;
+    assert_eq!(to_a.peer().public_key(), key("node-a"));
+    assert_eq!(to_b.version(), 1);
+    assert!(to_b.remote().is_some_and(|remote| remote.ip().is_loopback()));
 }
 
-/// FR-004: a peer the blacklist holds is refused once proven, and the dialing end learns it was refused.
-#[tokio::test]
-async fn a_blocked_peer_is_refused() {
-    let blocked = Lists::new(lists().whitelist(), Blacklist::new([credentials("node-a").chain()[0].public_key()]), ValidityCheck::HostClock);
-    let (a, b) = (endpoint("node-a", options(), lists()), endpoint("node-b", options(), blocked));
-    let (dialed, accepted) = soon(async { tokio::join!(a.dial(b.local()), b.accept()) }).await;
-    assert!(dialed.is_err());
-    let error = accepted.unwrap().unwrap_err();
-    assert_eq!(error.refusal(), Some(Refusal::Barred), "{error}");
+/// FR-007: a dial to one key, answered by a node with another, ends with no connection, naming the key
+/// asked for.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_dial_answered_by_another_key_fails() {
+    let (a, b) = (endpoint("node-a").await, endpoint("node-b").await);
+    let error = a.dial(key("node-c"), &at(&b)).await.unwrap_err();
+    assert!(matches!(error, Error::WrongPeer { asked, .. } if asked == key("node-c").id()), "{error}");
 }
 
-/// FR-004: the application's own check refuses a proven peer.
-#[tokio::test]
-async fn the_applications_check_refuses() {
-    let random: SharedRandom = Arc::new(OsRandom);
-    let check: Check = Arc::new(|peer: &Peer| Err(format!("node {} is not welcome", peer.id())));
-    let b = Endpoint::bind(options(), credentials("node-b"), lists(), random, Some(check)).unwrap();
-    let a = endpoint("node-a", options(), lists());
-    let (_, accepted) = soon(async { tokio::join!(a.dial(b.local()), b.accept()) }).await;
-    let error = accepted.unwrap().unwrap_err();
-    assert_eq!(error.refusal(), Some(Refusal::Check));
-    assert!(error.to_string().contains("not welcome"));
-}
-
-/// FR-005: a peer of another application protocol is refused in the handshake.
-#[tokio::test]
-async fn another_protocol_is_refused() {
-    let other = Options { alpn: b"other".to_vec(), ..options() };
-    let (a, b) = (endpoint("node-a", other, lists()), endpoint("node-b", options(), lists()));
-    let (dialed, _) = soon(async { tokio::join!(a.dial(b.local()), b.accept()) }).await;
-    let error = dialed.unwrap_err();
-    assert_eq!(error.refusal(), Some(Refusal::Protocol), "{error}");
-}
-
-/// FR-007: dialing a node by an identifier its key does not give ends the handshake, naming both.
-#[tokio::test]
-async fn dialing_the_wrong_node_is_refused_in_the_handshake() {
-    let (a, b) = (endpoint("node-a", options(), lists()), endpoint("node-b", options(), lists()));
-    let wanted = credentials("node-c").id();
-    let error = soon(a.dial_id(b.local(), wanted)).await.unwrap_err();
-    match error {
-        Error::WrongPeer { asked, presented, .. } => {
-            assert_eq!(asked, wanted);
-            assert_eq!(presented, credentials("node-b").id());
+/// FR-004: a peer whose chain fits no group is closed before the accepting application sees it, the
+/// dialing end learning the refusal; the accepting end publishes it.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_stranger_is_refused_at_admission() {
+    let b = endpoint("node-b").await;
+    let mut events = b.events();
+    let stranger = endpoint_with("stranger", options(), lists(), None).await;
+    let error = stranger.dial(key("node-b"), &at(&b)).await.unwrap_err();
+    assert_eq!(error.refusal(), Some(Refusal::NoGroup), "{error}");
+    loop {
+        match tokio::time::timeout(Duration::from_secs(5), events.next()).await.unwrap().unwrap() {
+            Event::NotAdmitted { refusal, .. } => {
+                assert_eq!(refusal, Some(Refusal::NoGroup));
+                break;
+            }
+            Event::Opened { .. } => panic!("a stranger was admitted"),
+            _ => {}
         }
-        other => panic!("not a wrong peer: {other}"),
-    }
-    let right = soon(async { tokio::join!(a.dial_id(b.local(), credentials("node-b").id()), b.accept()) }).await;
-    assert!(right.0.is_ok());
-}
-
-/// FR-008: the newest version both ends speak is agreed.
-#[tokio::test]
-async fn the_newest_common_version_is_agreed() {
-    let (a, b) = (endpoint("node-a", Options { versions: vec![3, 2, 1], ..options() }, lists()), endpoint("node-b", Options { versions: vec![2, 1], ..options() }, lists()));
-    let (ab, ba) = soon(connected(&a, &b)).await;
-    assert_eq!(ab.version(), 2);
-    assert_eq!(ba.version(), 2);
-}
-
-/// FR-008: with no version in common, the dial fails naming the peer's versions.
-#[tokio::test]
-async fn no_common_version_refuses_the_dial() {
-    let (a, b) = (endpoint("node-a", Options { versions: vec![2], ..options() }, lists()), endpoint("node-b", Options { versions: vec![1], ..options() }, lists()));
-    let (dialed, _) = soon(async { tokio::join!(a.dial(b.local()), b.accept()) }).await;
-    match dialed.unwrap_err() {
-        Error::Versions { ours, theirs, .. } => {
-            assert_eq!(ours, vec![2]);
-            assert_eq!(theirs, vec![1]);
-        }
-        other => panic!("not a version refusal: {other}"),
     }
 }
 
-/// FR-008: an offer that is not one closes the connection, naming why.
-#[tokio::test]
-async fn a_garbled_offer_closes_the_connection() {
-    let (a, b) = (endpoint("node-a", options(), lists()), endpoint("node-b", options(), lists()));
-    let (_, accepted) = soon(async { tokio::join!(a.dial_offering(b.local(), &[0x07, 1, 0, 1]), b.accept()) }).await;
-    assert!(matches!(accepted.unwrap(), Err(Error::Negotiation { why: Garbled::Opening { byte: 0x07 }, .. })));
+/// FR-004: a peer whose chain's leaf is not the key it proved is refused.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_chain_for_another_key_is_refused() {
+    let b = endpoint("node-b").await;
+    let forged = crate::tls::Credentials::forged(chain("node-c"), identity("node-a"));
+    let random: SharedRandom = counting();
+    let a = Endpoint::bind(options(), forged, lists(), random, None).await.unwrap();
+    let error = a.dial(key("node-b"), &at(&b)).await.unwrap_err();
+    assert_eq!(error.refusal(), Some(Refusal::LeafNotProven), "{error}");
 }
 
-/// FR-010, FR-011: streams carry whole messages, tagged; a message over the cap is refused unsent.
-#[tokio::test]
-async fn streams_carry_whole_messages_under_the_cap() {
-    let small = Options { message: 1024, ..options() };
-    let (a, b) = (endpoint("node-a", small.clone(), lists()), endpoint("node-b", small, lists()));
-    let (ab, ba) = soon(connected(&a, &b)).await;
-    let mut out = soon(ab.open(9)).await.unwrap();
-    out.send(&[b"first", &[7u8; 1000]]).await.unwrap();
-    let (tag, mut incoming) = soon(ba.accept()).await.unwrap();
-    assert_eq!(tag, 9);
-    assert_eq!(soon(incoming.receive()).await.unwrap().unwrap(), b"first");
-    assert_eq!(soon(incoming.receive()).await.unwrap().unwrap().len(), 1000);
-    assert!(matches!(out.send(&[&[0u8; 1025]]).await, Err(Error::TooLong { len: 1025, limit: 1024, .. })));
+/// FR-004: a peer with a blocked key on its path, or one the application's check refuses, is refused.
+#[tokio::test(flavor = "multi_thread")]
+async fn the_blacklist_and_the_check_refuse() {
+    let blocking = Lists::new(Whitelist::new(vec![Group::new(key("root"), 2, GroupName(0))]), Blacklist::new([key("anchor")]));
+    let b = endpoint_with("node-b", options(), blocking, None).await;
+    let a = endpoint("node-a").await;
+    assert_eq!(a.dial(key("node-b"), &at(&b)).await.unwrap_err().refusal(), Some(Refusal::Blocked));
+    let check: Check = Arc::new(|peer: &Peer| if peer.public_key() == key("node-a") { Err(42) } else { Ok(()) });
+    let c = endpoint_with("node-c", options(), lists(), Some(check)).await;
+    assert_eq!(a.dial(key("node-c"), &at(&c)).await.unwrap_err().refusal(), Some(Refusal::Check));
 }
 
-/// FR-012: datagrams arrive whole; one larger than the path carries is refused, naming the maximum.
-#[tokio::test]
-async fn datagrams_arrive_whole_and_are_bounded() {
-    let (a, b) = (endpoint("node-a", options(), lists()), endpoint("node-b", options(), lists()));
-    let (ab, ba) = soon(connected(&a, &b)).await;
-    let max = ab.max_datagram_size().expect("datagrams are on");
+/// FR-005: the newest version both speak is agreed; with none in common, the handshake refuses.
+#[tokio::test(flavor = "multi_thread")]
+async fn versions_are_agreed_in_the_handshake() {
+    let b = endpoint_with("node-b", Options { versions: vec![3, 2, 1], ..options() }, lists(), None).await;
+    let a = endpoint_with("node-a", Options { versions: vec![2, 1], ..options() }, lists(), None).await;
+    let (to_b, from_a) = connect(&a, &b, "node-b").await;
+    assert_eq!((to_b.version(), from_a.version()), (2, 2));
+    // With no version in common, the accepting end refuses in the handshake; the dialing end learns it
+    // by its alert, or — the transport not always passing that alert on — at its opening deadline.
+    let mut events = b.events();
+    let old = endpoint_with("node-c", Options { versions: vec![9], opening: Duration::from_secs(3), ..options() }, lists(), None).await;
+    let error = old.dial(key("node-b"), &at(&b)).await.unwrap_err();
+    assert!(matches!(error, Error::Versions { .. } | Error::Timeout { .. }), "{error}");
+    loop {
+        match tokio::time::timeout(Duration::from_secs(5), events.next()).await.unwrap().unwrap() {
+            Event::NotAdmitted { refusal, .. } => {
+                assert_eq!(refusal, Some(Refusal::Protocol));
+                break;
+            }
+            Event::Opened { .. } => panic!("a connection with no version in common opened"),
+            _ => {}
+        }
+    }
+}
+
+/// FR-010, FR-011: tagged streams carry whole messages; a message over the ceiling is refused without
+/// sending.
+#[tokio::test(flavor = "multi_thread")]
+async fn messages_go_whole_on_tagged_streams() {
+    let b = endpoint_with("node-b", Options { message: 1024, ..options() }, lists(), None).await;
+    let a = endpoint_with("node-a", Options { message: 1024, ..options() }, lists(), None).await;
+    let (to_b, from_a) = connect(&a, &b, "node-b").await;
+    let mut stream = to_b.open(7).await.unwrap();
+    stream.send(&[b"one", &[9u8; 1000], b"three"]).await.unwrap();
+    assert!(matches!(stream.send(&[&[0u8; 1025]]).await, Err(Error::TooLong { len: 1025, limit: 1024, .. })));
+    stream.finish().unwrap();
+    let (tag, mut accepted) = from_a.accept().await.unwrap();
+    assert_eq!(tag, 7);
+    assert_eq!(accepted.receive().await.unwrap().unwrap(), b"one");
+    assert_eq!(accepted.receive().await.unwrap().unwrap(), vec![9u8; 1000]);
+    assert_eq!(accepted.receive().await.unwrap().unwrap(), b"three");
+    assert_eq!(accepted.receive().await.unwrap(), None);
+}
+
+/// FR-012: datagrams arrive whole; one over the connection's maximum is refused, naming it.
+#[tokio::test(flavor = "multi_thread")]
+async fn datagrams_go_whole_or_not_at_all() {
+    let (a, b) = (endpoint("node-a").await, endpoint("node-b").await);
+    let (to_b, from_a) = connect(&a, &b, "node-b").await;
+    let max = to_b.max_datagram_size().expect("datagrams are on");
     assert!(max >= 1000, "{max}");
-    ab.send_datagram(&[1, 2, 3]).unwrap();
-    assert_eq!(soon(ba.read_datagram()).await.unwrap(), vec![1, 2, 3]);
-    assert!(matches!(ab.send_datagram(&vec![0u8; max + 1]), Err(Error::DatagramTooLarge { .. })));
+    to_b.send_datagram(&[5u8; 1000]).unwrap();
+    assert_eq!(from_a.read_datagram().await.unwrap(), vec![5u8; 1000]);
+    // Far over any path's maximum: the maximum grows as the path's MTU is found.
+    let error = to_b.send_datagram(&vec![0u8; 65_536]).unwrap_err();
+    assert!(matches!(error, Error::DatagramTooLarge { len: 65_536, max: named, .. } if named >= max), "{error}");
 }
 
-/// FR-013: past the ceiling, a dial is refused before the handshake, and the refusal is published once.
-#[tokio::test]
-async fn the_connection_ceiling_holds() {
-    let b = endpoint("node-b", Options { connections: 1, ..options() }, lists());
+/// FR-013: a dial over the connection cap is refused before its handshake, and published.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_dial_over_the_cap_is_refused() {
+    let b = endpoint_with("node-b", Options { connections: 1, ..options() }, lists(), None).await;
     let mut events = b.events();
-    let (a, c) = (endpoint("node-a", options(), lists()), endpoint("node-c", options(), lists()));
-    let _first = soon(connected(&a, &b)).await;
-    let second = soon(c.dial(b.local())).await;
-    assert!(second.is_err());
-    assert!(matches!(soon(b.accept()).await.unwrap(), Err(Error::Full { limit: 1, .. })));
+    let (a, c) = (endpoint("node-a").await, endpoint("node-c").await);
+    let (_held, _accepted) = connect(&a, &b, "node-b").await;
+    assert_eq!(b.places_used(), 1);
+    assert!(c.dial(key("node-b"), &at(&b)).await.is_err());
     loop {
-        match soon(events.next()).await.unwrap() {
-            Event::Refused { .. } => break,
-            Event::Opened { .. } => continue,
-            other => panic!("unexpected event: {other:?}"),
-        }
-    }
-}
-
-/// FR-014: a close carries its code to both ends, each knowing who closed.
-#[tokio::test]
-async fn a_close_carries_its_code() {
-    let (a, b) = (endpoint("node-a", options(), lists()), endpoint("node-b", options(), lists()));
-    let (ab, ba) = soon(connected(&a, &b)).await;
-    ab.close(7);
-    assert_eq!(soon(ba.closed()).await, Ended::Closed { code: 7, by_peer: true });
-    assert_eq!(soon(ab.closed()).await, Ended::Closed { code: 7, by_peer: false });
-}
-
-/// FR-014: a connection on which nothing arrives for the idle time ends as silent.
-#[tokio::test]
-async fn silence_ends_a_connection() {
-    let quiet = Options { idle: Duration::from_millis(800), keep_alive: KeepAlive::Off, fallback: Duration::from_secs(60), ..options() };
-    let (a, b) = (endpoint("node-a", quiet.clone(), lists()), endpoint("node-b", quiet, lists()));
-    let (ab, _ba) = soon(connected(&a, &b)).await;
-    b.carrier().block(true);
-    assert_eq!(soon(ab.closed()).await, Ended::Silent);
-}
-
-/// 003 FR-003, FR-021: a key added to the blacklist revokes the open connection at once, and the end is
-/// published as revoked.
-#[tokio::test]
-async fn a_live_revocation_closes_the_connection() {
-    let b_lists = lists();
-    let (a, b) = (endpoint("node-a", options(), lists()), endpoint("node-b", options(), b_lists.clone()));
-    let mut events = b.events();
-    let (_ab, ba) = soon(connected(&a, &b)).await;
-    b_lists.set_black(Blacklist::new([credentials("node-a").chain()[0].public_key()]));
-    assert!(matches!(soon(ba.closed()).await, Ended::Revoked { .. }));
-    loop {
-        if let Event::Ended { ended: Ended::Revoked { .. }, id } = soon(events.next()).await.unwrap() {
-            assert_eq!(id, credentials("node-a").id());
-            break;
-        }
-    }
-}
-
-/// 003 FR-003: a change of the whitelist regroups an open connection, and the change is published.
-#[tokio::test]
-async fn a_regrouping_is_told() {
-    let b_lists = lists();
-    let (a, b) = (endpoint("node-a", options(), lists()), endpoint("node-b", options(), b_lists.clone()));
-    let mut events = b.events();
-    let (_ab, ba) = soon(connected(&a, &b)).await;
-    let mut groups = ba.groups();
-    b_lists.set_white(Whitelist::new(vec![Group::new(one("root.pem"), 2, GroupName(5))]));
-    assert_eq!(soon(groups.changed()).await, GroupName(5));
-    loop {
-        if let Event::GroupChanged { group, .. } = soon(events.next()).await.unwrap() {
-            assert_eq!(group, GroupName(5));
-            break;
-        }
-    }
-}
-
-/// FR-016: with UDP blocked, the connection opens over TCP; once UDP passes, it comes back to UDP.
-#[tokio::test]
-async fn with_udp_blocked_tcp_carries_the_connection_and_udp_returns() {
-    let fast = Options { fallback: Duration::from_millis(300), probe: Duration::from_millis(500), ..options() };
-    let (a, b) = (endpoint("node-a", fast.clone(), lists()), endpoint("node-b", fast, lists()));
-    a.carrier().block(true);
-    let (ab, ba) = soon(connected(&a, &b)).await;
-    assert!(a.carrier().on_tcp(b.local()), "the connection did not take TCP");
-    let mut out = soon(ab.open(1)).await.unwrap();
-    out.send(&[b"over tcp"]).await.unwrap();
-    let (_, mut incoming) = soon(ba.accept()).await.unwrap();
-    assert_eq!(soon(incoming.receive()).await.unwrap().unwrap(), b"over tcp");
-    a.carrier().block(false);
-    soon(async {
-        while a.carrier().on_tcp(b.local()) {
-            out.send(&[b"ping"]).await.unwrap();
-            tokio::time::sleep(Duration::from_millis(100)).await;
-        }
-    })
-    .await;
-}
-
-/// FR-021: an opened connection is published, then its end.
-#[tokio::test]
-async fn openings_and_ends_are_published() {
-    let (a, b) = (endpoint("node-a", options(), lists()), endpoint("node-b", options(), lists()));
-    let mut events = a.events();
-    let (ab, _ba) = soon(connected(&a, &b)).await;
-    match soon(events.next()).await.unwrap() {
-        Event::Opened { peer, remote } => {
-            assert_eq!(peer.id(), credentials("node-b").id());
-            assert_eq!(remote, b.local());
-        }
-        other => panic!("not an opening: {other:?}"),
-    }
-    ab.close(3);
-    match soon(events.next()).await.unwrap() {
-        Event::Ended { id, ended } => {
-            assert_eq!(id, credentials("node-b").id());
-            assert_eq!(ended, Ended::Closed { code: 3, by_peer: false });
-        }
-        other => panic!("not an end: {other:?}"),
-    }
-}
-
-/// FR-022: a measured round trip is kept for the peer's path, and a redial to it opens.
-#[tokio::test]
-async fn a_redial_starts_from_the_measured_round_trip() {
-    let (a, b) = (endpoint("node-a", options(), lists()), endpoint("node-b", options(), lists()));
-    let (ab, ba) = soon(connected(&a, &b)).await;
-    let mut out = soon(ab.open(1)).await.unwrap();
-    out.send(&[b"measure"]).await.unwrap();
-    let (_, mut incoming) = soon(ba.accept()).await.unwrap();
-    soon(incoming.receive()).await.unwrap();
-    soon(async {
-        while ab.rtt().is_none() {
-            tokio::time::sleep(Duration::from_millis(20)).await;
-        }
-    })
-    .await;
-    let id = credentials("node-b").id();
-    assert!(a.estimate_for_test(b.local(), id).is_some());
-    let (redialed, _) = soon(async { tokio::join!(a.redial(b.local(), id), b.accept()) }).await;
-    assert!(redialed.is_ok());
-}
-
-/// 001 FR-001, FR-018: binding and dialing draw from the instance's generator.
-#[tokio::test]
-async fn the_endpoint_draws_from_the_instances_generator() {
-    let counted = counting();
-    let random: SharedRandom = counted.clone();
-    let a = Endpoint::bind(options(), credentials("node-a"), lists(), random, None).unwrap();
-    let after_bind = counted.0.load(Ordering::SeqCst);
-    assert!(after_bind >= 3 * 32);
-    let b = endpoint("node-b", options(), lists());
-    let _ = soon(connected(&a, &b)).await;
-    assert!(counted.0.load(Ordering::SeqCst) > after_bind);
-}
-
-/// FR-023: a datagram sent to a closed port on loopback comes back as a destination-unreachable event.
-#[tokio::test]
-async fn an_unreachable_destination_is_published() {
-    let a = endpoint("node-a", Options { opening: Duration::from_secs(2), ..options() }, lists());
-    let mut events = a.events();
-    let closed = std::net::UdpSocket::bind((Ipv4Addr::LOCALHOST, 0)).unwrap();
-    let target = closed.local_addr().unwrap();
-    drop(closed);
-    let _ = a.dial(target).await;
-    let hint = soon(async {
-        loop {
-            if let Some(Event::Unreachable { destination }) = events.next().await {
-                return destination;
+        match tokio::time::timeout(Duration::from_secs(5), events.next()).await.unwrap().unwrap() {
+            Event::Refused { remote } => {
+                assert!(remote.is_some_and(|remote| remote.ip().is_loopback()));
+                break;
             }
+            Event::Opened { peer, .. } if peer.public_key() == key("node-c") => panic!("the cap let a second connection in"),
+            _ => {}
         }
-    })
-    .await;
-    assert_eq!(hint, target);
-}
-
-/// FR-013: options that cannot be used are refused before anything binds.
-#[tokio::test]
-async fn unusable_options_are_refused() {
-    let random: SharedRandom = Arc::new(OsRandom);
-    let bad = Options { versions: Vec::new(), ..options() };
-    assert!(matches!(Endpoint::bind(bad, credentials("node-a"), lists(), random, None), Err(Error::Options(_))));
-}
-
-/// The chains and keys the tests read exist: a guard that the throwaway set was made.
-#[test]
-fn the_throwaway_chains_are_there() {
-    assert_eq!(load("node-a.chain.pem").len(), 2);
-}
-
-/// The timing of the path tests: a short fallback and probe.
-fn timing() -> super::path::Timing {
-    super::path::Timing { fallback: Duration::from_millis(300), probe: Duration::from_secs(1), opening: Duration::from_secs(5), idle: Duration::from_secs(10) }
-}
-
-/// FR-016: an inbound leg outlives the previous connection's last user, and goes once unused.
-#[tokio::test]
-async fn an_inbound_leg_survives_the_previous_connections_last_user() {
-    let (udp, tcp) = super::path::bind(SocketAddr::from((Ipv4Addr::LOCALHOST, 0))).unwrap();
-    let local = udp.local_addr().unwrap();
-    let (carrier, _listener, _errors) = super::path::Carrier::new(udp, tcp, local, Arc::new(Places::new(16)), timing()).unwrap();
-    let remote = SocketAddr::from(([127, 0, 0, 1], 9000));
-    let previous = carrier.using(remote);
-    let inbound = carrier.inbound_for_test(remote);
-    drop(previous);
-    assert!(inbound.has_changed().is_ok(), "the old connection cancelled the new inbound leg before QUIC could accept it");
-    let current = carrier.using(remote);
-    drop(current);
-    assert!(inbound.has_changed().is_err(), "a cancelled new connection retained its now-unused leg");
-}
-
-/// FR-016: a dialed peer's packets go by UDP alone until the fallback time passes unanswered, then by a
-/// leg too; the way of the last packet once answered; on a leg, a try of UDP alone every probe interval,
-/// which a packet by UDP ends on UDP and nothing ends back on the leg.
-#[test]
-fn the_route_follows_the_last_packet_and_tries_udp_again() {
-    use super::path::{Path, Via};
-    let timing = timing();
-    let start = std::time::Instant::now();
-    let at = |millis: u64| start + Duration::from_millis(millis);
-    let (out, _queue) = tokio::sync::mpsc::channel(4);
-    let mut path = Path::dialed(start, None);
-    let route = path.route(at(100), &timing);
-    assert!(route.udp && route.tcp.is_none() && !route.open, "before the fallback time");
-    let route = path.route(at(400), &timing);
-    assert!(route.udp && route.open, "the fallback time passed and no leg was asked for");
-    let mut path = Path::dialed(start, Some(out));
-    let route = path.route(at(400), &timing);
-    assert!(route.udp && route.tcp.is_some(), "a late dial does not go both ways");
-    path.arrived(Via::Tcp, at(500), &timing);
-    assert!(path.via() == Via::Tcp);
-    let route = path.route(at(600), &timing);
-    assert!(!route.udp && route.tcp.is_some(), "on a leg, a packet went by UDP");
-    let route = path.route(at(1600), &timing);
-    assert!(route.udp && route.tcp.is_none(), "the try of UDP did not begin");
-    path.arrived(Via::Tcp, at(1700), &timing);
-    assert!(path.via() == Via::Tcp && path.route(at(1750), &timing).tcp.is_none(), "a packet by TCP ended the try");
-    let route = path.route(at(2000), &timing);
-    assert!(!route.udp && route.tcp.is_some(), "the try of UDP did not end back on the leg");
-    let route = path.route(at(3100), &timing);
-    assert!(route.udp && route.tcp.is_none(), "the next try did not begin");
-    path.arrived(Via::Udp, at(3150), &timing);
-    assert!(path.via() == Via::Udp);
-    let route = path.route(at(3200), &timing);
-    assert!(route.udp && route.tcp.is_none(), "back on UDP, a packet went by the leg");
-}
-
-/// FR-016: an end heard by its leg and then by UDP sends back a copy of the last packet it sent — at most
-/// once per fallback time, never longer than every QUIC path carries, and not while it tries UDP itself.
-#[test]
-fn a_peer_heard_by_udp_again_gets_a_copy_of_the_last_packet() {
-    use super::path::{Path, Via};
-    let timing = timing();
-    let start = std::time::Instant::now();
-    let at = |millis: u64| start + Duration::from_millis(millis);
-    let (out, _queue) = tokio::sync::mpsc::channel(4);
-    let mut path = Path::accepted(out.clone());
-    path.sent(&[0x41; 40]);
-    path.sent(&[0x42; 1201]);
-    assert_eq!(path.arrived(Via::Tcp, at(0), &timing), None, "a packet by the leg was answered");
-    assert_eq!(path.arrived(Via::Udp, at(100), &timing), Some(vec![0x41; 40]), "no copy, or not of the last short packet");
-    assert_eq!(path.arrived(Via::Udp, at(150), &timing), None, "a peer already on UDP was answered");
-    path.arrived(Via::Tcp, at(200), &timing);
-    assert_eq!(path.arrived(Via::Udp, at(250), &timing), None, "two copies within the fallback time");
-    path.arrived(Via::Tcp, at(500), &timing);
-    path.sent(&[0x43; 60]);
-    assert_eq!(path.arrived(Via::Udp, at(600), &timing), Some(vec![0x43; 60]), "the next try was not answered");
-    let mut path = Path::dialed(start, Some(out));
-    path.arrived(Via::Tcp, at(0), &timing);
-    path.arrived(Via::Tcp, at(100), &timing);
-    path.sent(&[0x44; 40]);
-    assert!(path.route(at(1200), &timing).tcp.is_none(), "the try of UDP did not begin");
-    assert_eq!(path.arrived(Via::Udp, at(1250), &timing), None, "the answer to a try was answered");
-    assert!(path.via() == Via::Udp, "the try did not end on UDP");
-}
-
-/// FR-013: a connection fills the endpoint's only place and returns it when its handles are gone.
-#[tokio::test]
-async fn the_places_come_back_when_the_connections_go() {
-    let one = Options { connections: 1, ..options() };
-    let (a, b) = (endpoint("node-a", one.clone(), lists()), endpoint("node-b", one, lists()));
-    let (dialed, accepted) = soon(connected(&a, &b)).await;
-    assert_eq!((a.places_used(), b.places_used()), (1, 1));
-    drop((dialed, accepted));
-    soon(async {
-        while (a.places_used(), b.places_used()) != (0, 0) {
-            tokio::time::sleep(Duration::from_millis(5)).await;
-        }
-    })
-    .await;
-}
-
-/// FR-022: a measured round trip lets a redial recover a lost Initial within one second, on a fresh
-/// connection; an estimate belongs to its own peer and path.
-#[tokio::test]
-async fn a_redial_recovers_a_lost_initial_from_the_measured_round_trip() {
-    let (a, b) = (endpoint("node-a", options(), lists()), endpoint("node-b", options(), lists()));
-    let peer = credentials("node-b").id();
-    assert_eq!(a.estimate_for_test(b.local(), peer), None);
-    let (old, held) = soon(connected(&a, &b)).await;
-    soon(async {
-        while a.estimate_for_test(b.local(), peer).is_none() {
-            old.open(1).await.unwrap().send(&[b"measure"]).await.unwrap();
-            tokio::time::sleep(Duration::from_millis(20)).await;
-        }
-    })
-    .await;
-    assert_eq!(a.estimate_for_test(b.local(), credentials("node-c").id()), None);
-    a.carrier().lose_initial();
-    let (fresh, accepted) = timeout(Duration::from_secs(1), async { tokio::join!(a.redial(b.local(), peer), b.accept()) })
-        .await
-        .expect("a measured round trip must recover the lost Initial within one second");
-    let fresh = fresh.unwrap();
-    assert_eq!(fresh.peer().id(), peer);
-    assert_eq!(a.carrier().initials_lost(), 1);
-    assert!(!Arc::ptr_eq(&old.live, &fresh.live), "this must be a fresh connection");
-    drop((old, held, fresh, accepted));
-}
-
-/// FR-022: the estimates are bounded by the connection ceiling; a cancelled dial gives back its place.
-#[tokio::test]
-async fn estimates_have_a_ceiling_and_a_cancelled_dial_releases_its_place() {
-    let a = endpoint("node-a", Options { connections: 2, ..options() }, lists());
-    for _ in 0..4 {
-        let b = endpoint("node-b", options(), lists());
-        let (outgoing, incoming) = soon(connected(&a, &b)).await;
-        drop((outgoing, incoming));
-        assert!(a.estimates_for_test() <= 2);
     }
-    let absent = tokio::net::UdpSocket::bind((Ipv4Addr::LOCALHOST, 0)).await.unwrap();
-    assert!(timeout(Duration::from_millis(20), a.redial(absent.local_addr().unwrap(), credentials("node-c").id())).await.is_err());
-    soon(async {
-        while a.places_used() != 0 {
-            tokio::time::sleep(Duration::from_millis(5)).await;
-        }
-    })
-    .await;
 }
 
-/// FR-016: every destination-unreachable code is packet loss to the carrier, never the end of its loop.
-#[test]
-fn unreachable_codes_cannot_end_the_udp_carriers_receive_loop() {
-    for errno in [libc::ECONNREFUSED, libc::EHOSTUNREACH, libc::ENETUNREACH, libc::EACCES, libc::EPROTO, libc::ENOPROTOOPT, libc::EMSGSIZE, libc::EOPNOTSUPP, libc::EHOSTDOWN, libc::ENONET, libc::ETIMEDOUT] {
-        assert!(super::path::passing(&std::io::Error::from_raw_os_error(errno)), "network error {errno} would close QUIC");
-    }
-    assert!(!super::path::passing(&std::io::Error::from_raw_os_error(libc::EBADF)));
+/// FR-014, 003 FR-003: a connection whose peer the lists block, once open, ends as revoked; a close
+/// with a code reaches the other end with it.
+#[tokio::test(flavor = "multi_thread")]
+async fn connections_end_as_they_should() {
+    let lists_b = lists();
+    let b = endpoint_with("node-b", options(), lists_b.clone(), None).await;
+    let a = endpoint("node-a").await;
+    let (to_b, from_a) = connect(&a, &b, "node-b").await;
+    lists_b.set_black(Blacklist::new([key("node-a")]));
+    assert!(matches!(from_a.closed().await, Ended::Revoked { .. }));
+    let _ = to_b.closed().await;
+    lists_b.set_black(Blacklist::default());
+    let (to_b, from_a) = connect(&a, &b, "node-b").await;
+    to_b.close(77);
+    assert_eq!(from_a.closed().await, Ended::Closed { code: 77, by_peer: true });
 }
 
-/// FR-023: only a destination unreachable is a hint — every ICMPv4 type 3 code but fragmentation needed,
-/// every ICMPv6 type 1 code — and nothing of another type or origin.
-#[test]
-fn only_destination_unreachable_is_a_hint() {
-    let (icmp, icmp6) = (libc::SO_EE_ORIGIN_ICMP, libc::SO_EE_ORIGIN_ICMP6);
-    for code in 0..=15u8 {
-        assert_eq!(super::unreachable::unreachable(true, icmp, 3, code), code != 4, "ICMPv4 type 3 code {code}");
-    }
-    for code in 0..=7u8 {
-        assert!(super::unreachable::unreachable(false, icmp6, 1, code), "ICMPv6 type 1 code {code}");
-    }
-    assert!(!super::unreachable::unreachable(false, icmp6, 2, 0));
-    assert!(!super::unreachable::unreachable(true, icmp, 11, 0));
-    assert!(!super::unreachable::unreachable(true, libc::SO_EE_ORIGIN_LOCAL, 3, 3));
-    assert!(!super::unreachable::unreachable(true, icmp6, 1, 4));
+/// FR-018: what the handshake draws comes from the instance's generator.
+#[tokio::test(flavor = "multi_thread")]
+async fn the_handshake_draws_from_the_instances_generator() {
+    let generator = counting();
+    let random: SharedRandom = generator.clone();
+    let a = Endpoint::bind(options(), credentials("node-a"), lists(), random, None).await.unwrap();
+    let b = endpoint("node-b").await;
+    let before = generator.0.load(Ordering::SeqCst);
+    let _ = connect(&a, &b, "node-b").await;
+    assert!(generator.0.load(Ordering::SeqCst) > before);
 }
 
-/// FR-023: a hint names the original destination, changes no connection, and comes once per datagram.
-#[tokio::test]
-async fn a_hint_names_the_original_destination_and_changes_nothing() {
-    let (end, other) = (endpoint("node-a", options(), lists()), endpoint("node-b", options(), lists()));
-    let mut events = end.events();
-    let (outgoing, incoming) = soon(connected(&end, &other)).await;
-    let mut sent = soon(outgoing.open(3)).await.unwrap();
-    let closed = std::net::UdpSocket::bind((Ipv4Addr::LOCALHOST, 0)).unwrap();
-    let destination = closed.local_addr().unwrap();
-    drop(closed);
-    end.carrier().send_for_test(destination, &[0x40; 32]).await;
-    let hint = soon(async {
-        loop {
-            if let Some(Event::Unreachable { destination }) = events.next().await {
-                return destination;
+/// FR-006 (004 AD-05): with lynx's settings, an endpoint keeps no ticket and hands none out, so a second
+/// connection can never start with early data — while the same two endpoints with resumption on can.
+#[tokio::test(flavor = "multi_thread")]
+async fn no_session_is_resumed() {
+    for resumes in [true, false] {
+        let server = endpoint::raw(&options(), &credentials("node-b"), resumes).await;
+        let client = endpoint::raw(&options(), &credentials("node-a"), resumes).await;
+        let alpn = admit::alpn(b"lynx", 1);
+        let serving = server.clone();
+        let task = tokio::spawn(async move {
+            while let Some(incoming) = serving.accept().await {
+                if let Ok(quic) = incoming.await {
+                    if let Ok((mut send, mut recv)) = quic.accept_bi().await {
+                        let data = recv.read_to_end(64).await.unwrap_or_default();
+                        let _ = send.write_all(&data).await;
+                        let _ = send.finish();
+                    }
+                    let _ = quic.closed().await;
+                }
             }
+        });
+        let address = iroh::EndpointAddr::new(server.id()).with_ip_addr(server.bound_sockets()[0]);
+        let quic = client.connect(address.clone(), &alpn).await.unwrap();
+        let (mut send, mut recv) = quic.open_bi().await.unwrap();
+        send.write_all(b"hello").await.unwrap();
+        send.finish().unwrap();
+        assert_eq!(recv.read_to_end(64).await.unwrap(), b"hello");
+        quic.close(0u8.into(), b"");
+        let connecting = client.connect_with_opts(address, &alpn, iroh::endpoint::ConnectOptions::new()).await.unwrap();
+        assert_eq!(connecting.into_0rtt().is_ok(), resumes, "resumption {resumes}");
+        task.abort();
+        client.close().await;
+        server.close().await;
+    }
+}
+
+/// FR-025, FR-026, SC-002: on a table of three nodes run on loopback, a node known only by its key is
+/// found and dialed.
+#[cfg(feature = "table")]
+#[tokio::test(flavor = "multi_thread")]
+async fn a_node_is_found_in_the_table_by_its_key() {
+    let (_testnet, bootstrap) = table::loopback_table().await;
+    let table = Table { enabled: true, bootstrap };
+    let b = endpoint_with("node-b", Options { table: table.clone(), ..options() }, lists(), None).await;
+    let a = endpoint_with("node-a", Options { table, ..options() }, lists(), None).await;
+    let accepting = tokio::spawn(async move {
+        let connection = b.accept().await;
+        (b, connection)
+    });
+    let deadline = tokio::time::Instant::now() + Duration::from_secs(30);
+    let dialed = loop {
+        match a.dial(key("node-b"), &[]).await {
+            Ok(connection) => break connection,
+            Err(error) if tokio::time::Instant::now() < deadline => {
+                let _ = error;
+                tokio::time::sleep(Duration::from_millis(500)).await;
+            }
+            Err(error) => panic!("node-b was not found within 30 s: {error}"),
         }
-    })
-    .await;
-    assert_eq!(hint, destination);
-    assert_eq!(end.unreachable_dropped(), 0);
-    sent.send(&[b"still connected"]).await.unwrap();
-    let (_, mut received) = soon(incoming.accept()).await.unwrap();
-    assert_eq!(soon(received.receive()).await.unwrap().unwrap(), b"still connected");
-}
-
-/// FR-023: with an idle consumer, the queue of hints keeps at most its ceiling, and counts the overflow.
-#[tokio::test]
-async fn a_flood_of_hints_is_capped_and_its_overflow_counted() {
-    let (hints, mut events) = super::unreachable::Hints::new();
-    let socket = tokio::net::UdpSocket::bind((Ipv4Addr::LOCALHOST, 0)).await.unwrap();
-    let receiver = std::net::UdpSocket::bind((Ipv4Addr::LOCALHOST, 0)).unwrap();
-    let destination = receiver.local_addr().unwrap();
-    socket.writable().await.unwrap();
-    let flood = super::unreachable::LIMIT + 17;
-    for n in 0..flood {
-        let mut bytes = vec![0x40; 32];
-        bytes[1..9].copy_from_slice(&(n as u64).to_be_bytes());
-        hints.send(&socket, destination, &bytes).unwrap();
-        hints.received(destination, &bytes);
-    }
-    assert_eq!(hints.dropped(), 17);
-    assert_eq!(hints.processed(), flood);
-    let mut queued = 0;
-    while events.try_recv().is_ok() {
-        queued += 1;
-    }
-    assert_eq!(queued, super::unreachable::LIMIT);
-}
-
-/// FR-023: a quote needs both a sent destination and a matching payload; the record of sends is bounded.
-#[tokio::test]
-async fn hints_refuse_unrelated_quotes_and_forget_old_sends() {
-    let (hints, mut events) = super::unreachable::Hints::new();
-    let socket = tokio::net::UdpSocket::bind((Ipv4Addr::LOCALHOST, 0)).await.unwrap();
-    let receiver = std::net::UdpSocket::bind((Ipv4Addr::LOCALHOST, 0)).unwrap();
-    let destination = receiver.local_addr().unwrap();
-    socket.writable().await.unwrap();
-    hints.send(&socket, destination, &[1; 32]).unwrap();
-    hints.received(destination, &[]);
-    hints.received(destination, &[2; 32]);
-    hints.received(SocketAddr::from(([127, 0, 0, 1], 1)), &[1; 32]);
-    assert!(events.try_recv().is_err());
-    for _ in 0..super::unreachable::LIMIT {
-        hints.send(&socket, destination, &[2; 32]).unwrap();
-    }
-    hints.received(destination, &[1; 32]);
-    assert!(events.try_recv().is_err());
-    hints.received(destination, &[2; 16]);
-    assert_eq!(events.try_recv().unwrap().destination(), destination);
+    };
+    assert_eq!(dialed.peer().public_key(), key("node-b"));
+    let (_b, accepted) = accepting.await.unwrap();
+    assert!(accepted.is_some());
 }

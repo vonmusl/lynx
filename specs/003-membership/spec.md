@@ -73,26 +73,26 @@ closed as revoked, and a new dial refused.
 
 ### Functional Requirements
 
-- **FR-001** `[pending]` — The system MUST take as a whitelist an ordered list of groups, each an authority's public key, the depth below it within which a chain fits it, and the group's name, and admit a proven peer into the first group whose authority its chain reaches within that depth; and refuse a peer whose chain fits no group.
+- **FR-001** `[implemented]` — The system MUST take as a whitelist an ordered list of groups, each an authority's public key, the depth below it within which a chain fits it, and the group's name, and admit a proven peer into the first group whose authority its chain reaches within that depth; and refuse a peer whose chain fits no group.
   - **Standard**: —
-  - **Code**: —
-  - **Test**: —
-- **FR-002** `[pending]` — The system MUST take as a blacklist a plain list of Ed25519 public keys and refuse a proven peer whose path holds one of them — its own key, or the key of an authority that actually signed on its path, found by signature and not by the order presented —, so that blocking an authority refuses everything it issued and blocking a group's authority refuses the whole group.
+  - **Code**: `crates/lynx-core/src/lists/mod.rs`
+  - **Test**: `crates/lynx-core/src/lists/tests.rs`
+- **FR-002** `[implemented]` — The system MUST take as a blacklist a plain list of Ed25519 public keys and refuse a proven peer whose path holds one of them — its own key, or the key of an authority that actually signed on its path, found by signature and not by the order presented —, so that blocking an authority refuses everything it issued and blocking a group's authority refuses the whole group.
   - **Standard**: [NIST-800-53] AC-2 (clause not verified)
-  - **Code**: —
-  - **Test**: —
-- **FR-003** `[pending]` — The system MUST accept a whitelist and a blacklist changed while connections are open and, on every change, judge again at once every open connection under them: close the one no longer admitted, giving the application the typed reason, and tell the application of every peer whose group changed.
+  - **Code**: `crates/lynx-core/src/lists/mod.rs`
+  - **Test**: `crates/lynx-core/src/lists/tests.rs`, `crates/lynx-core/src/transport/tests.rs`
+- **FR-003** `[implemented]` — The system MUST accept a whitelist and a blacklist changed while connections are open and, on every change, judge again at once every open connection under them: close the one no longer admitted, giving the application the typed reason, and tell the application of every peer whose group changed.
   - **Standard**: [NIST-800-53] AC-2 (clause not verified)
-  - **Code**: —
-  - **Test**: —
-- **FR-004** `[pending]` — The system MUST NOT check, sign or order the lists it is given: the whitelist and the blacklist are taken as the application hands them, and their provenance is the application's to secure.
+  - **Code**: `crates/lynx-core/src/lists/mod.rs`, `crates/lynx-core/src/transport/mod.rs`
+  - **Test**: `crates/lynx-core/src/lists/tests.rs`, `crates/lynx-core/src/transport/tests.rs`
+- **FR-004** `[implemented]` — The system MUST NOT check, sign or order the lists it is given: the whitelist and the blacklist are taken as the application hands them, and their provenance is the application's to secure.
   - **Standard**: —
-  - **Code**: —
-  - **Test**: —
-- **FR-005** `[pending]` — The system MUST report every failure of this domain as a typed error of its module that says the operation — judge, change —, the peer and the reason, with the cause underneath.
+  - **Code**: `crates/lynx-core/src/lists/mod.rs`
+  - **Test**: no test
+- **FR-005** `[implemented]` — The system MUST report every failure of this domain as a typed error of its module that says the operation — judge, change —, the peer and the reason, with the cause underneath.
   - **Standard**: [NIST-800-53] SI-11 (clause not verified)
-  - **Code**: —
-  - **Test**: —
+  - **Code**: `crates/lynx-core/src/lists/mod.rs`
+  - **Test**: `crates/lynx-core/src/lists/tests.rs`
 
 ### Key Entities
 

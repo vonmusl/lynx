@@ -7,11 +7,11 @@
 
 use std::fmt;
 
-use ed25519_dalek::{Signer, SigningKey};
+use ed25519_dalek::{Signature, SigningKey, VerifyingKey};
 use zeroize::Zeroizing;
 
-use super::Error;
-use crate::cert::pem;
+use super::{hex_bytes, Error};
+use crate::tls::pem;
 
 /// The DER prefix of a PKCS #8 version 1 Ed25519 private key (RFC 8410 §7): the 32-byte seed follows.
 const PKCS8_V1: [u8; 16] = [0x30, 0x2e, 0x02, 0x01, 0x00, 0x30, 0x05, 0x06, 0x03, 0x2b, 0x65, 0x70, 0x04, 0x22, 0x04, 0x20];
@@ -31,14 +31,50 @@ const KEY: usize = 32;
 pub struct PublicKey(pub(crate) [u8; KEY]);
 
 impl PublicKey {
-    /// The key from its 32 bytes, as a certificate or a blacklist carries it.
+    /// The key from its 32 bytes, as a link or a blacklist carries it.
     pub fn from_bytes(bytes: [u8; KEY]) -> PublicKey {
         PublicKey(bytes)
+    }
+
+    /// The key from its text of 64 hexadecimal digits, upper or lower case, refusing a key that is not a
+    /// point Ed25519 accepts (spec 002, FR-001).
+    pub fn from_text(text: &str) -> Result<PublicKey, Error> {
+        let refused = |reason| Error::Text { form: "public key", text: text.to_string(), reason };
+        if text.len() != 2 * KEY {
+            return Err(refused("it is not 64 hexadecimal digits"));
+        }
+        let bytes = hex_bytes(text).ok_or_else(|| refused("it holds a character that is not a hexadecimal digit"))?;
+        let mut key = [0u8; KEY];
+        key.copy_from_slice(&bytes);
+        let key = PublicKey(key);
+        if key.is_point() { Ok(key) } else { Err(refused("it is not a point Ed25519 accepts")) }
     }
 
     /// The key's 32 bytes.
     pub fn to_bytes(&self) -> [u8; KEY] {
         self.0
+    }
+
+    /// Whether the key is a point Ed25519 accepts and not one of small order, which no signature of
+    /// worth can come from.
+    pub(crate) fn is_point(&self) -> bool {
+        VerifyingKey::from_bytes(&self.0).is_ok_and(|key| !key.is_weak())
+    }
+
+    /// Whether `signature` is this key's Ed25519 signature of `message`, checked strictly (RFC 8032
+    /// §5.1.7): a key of small order or a signature that is not canonical never verifies.
+    pub(crate) fn verifies(&self, message: &[u8], signature: &[u8; 64]) -> bool {
+        VerifyingKey::from_bytes(&self.0).is_ok_and(|key| key.verify_strict(message, &Signature::from_bytes(signature)).is_ok())
+    }
+}
+
+impl fmt::Display for PublicKey {
+    /// The key as 64 lowercase hexadecimal digits.
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        for byte in self.0 {
+            write!(f, "{byte:02x}")?;
+        }
+        Ok(())
     }
 }
 
@@ -114,9 +150,10 @@ impl IdentityKey {
         PublicKey(self.signing.verifying_key().to_bytes())
     }
 
-    /// The Ed25519 signature of `message` (RFC 8032 §5.1.6), for the TLS handshake.
-    pub(crate) fn sign(&self, message: &[u8]) -> [u8; 64] {
-        self.signing.sign(message).to_bytes()
+    /// The key's 32-byte seed, for the transport's own key, which takes the same identity; wiped when
+    /// dropped.
+    pub(crate) fn seed(&self) -> Zeroizing<[u8; KEY]> {
+        Zeroizing::new(self.signing.to_bytes())
     }
 }
 
