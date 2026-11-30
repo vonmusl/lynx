@@ -1,0 +1,15 @@
+# A manifest that breaks each rule once.
+[package]
+name = "bad"
+version = "0.1.0"
+
+[dependencies]
+quinn = { git = "https://example.org/quinn" }
+tokio = { version = "1", registry = "other" }
+serde = { package = "serde_renamed", version = "1" }
+unknown = "1"
+sntrup761 = "0.4.0"
+rand = "0.9"
+local = { path = "../local" }
+
+[patch.crates-io]

@@ -762,11 +762,11 @@ impl AsyncUdpSocket for Carrier {
             match paths.get_mut(&destination) {
                 Some(path) => {
                     let mut route = path.route(Instant::now(), &self.timing);
-                    if route.open {
-                        if let Some(leg) = self.leg_for(path) {
-                            route.tcp = Some(leg.out.clone());
-                            opened = Some(leg);
-                        }
+                    if route.open
+                        && let Some(leg) = self.leg_for(path)
+                    {
+                        route.tcp = Some(leg.out.clone());
+                        opened = Some(leg);
                     }
                     path.keep(transmit.contents);
                     route

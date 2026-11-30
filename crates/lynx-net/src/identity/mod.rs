@@ -123,7 +123,7 @@ fn hex_digit(digit: u8) -> Option<u8> {
 
 /// The bytes of a text of hexadecimal digits, two per byte, or `None`.
 fn hex_bytes(text: &str) -> Option<Vec<u8>> {
-    if text.len() % 2 != 0 {
+    if !text.len().is_multiple_of(2) {
         return None;
     }
     text.as_bytes().chunks(2).map(|pair| Some((hex_digit(pair[0])? << 4) | hex_digit(pair[1])?)).collect()

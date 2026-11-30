@@ -390,10 +390,11 @@ fn validate_spec(root: &Path, domain: &str, text: &str, catalogue: &[String]) ->
         }
 
         let pending = state == "pending";
-        if let Some(standard) = trace(&lines, i, 1, "Standard", id, &mut problems) {
-            if standard != "—" && citations(&standard).is_empty() {
-                problems.push(format!("{}: {id} — **Standard** cites no identifier of the catalogue, nor is it \"—\"", at(i)));
-            }
+        if let Some(standard) = trace(&lines, i, 1, "Standard", id, &mut problems)
+            && standard != "—"
+            && citations(&standard).is_empty()
+        {
+            problems.push(format!("{}: {id} — **Standard** cites no identifier of the catalogue, nor is it \"—\"", at(i)));
         }
         if let Some(code) = trace(&lines, i, 2, "Code", id, &mut problems) {
             if code == "—" {

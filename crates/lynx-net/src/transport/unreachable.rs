@@ -98,10 +98,10 @@ impl Hints {
             return;
         }
         let sender = self.sender.lock().unwrap_or_else(PoisonError::into_inner);
-        if let Some(sender) = sender.as_ref() {
-            if matches!(sender.try_send(Unreachable { destination }), Err(mpsc::error::TrySendError::Full(_))) {
-                self.dropped.fetch_add(1, Ordering::Relaxed);
-            }
+        if let Some(sender) = sender.as_ref()
+            && matches!(sender.try_send(Unreachable { destination }), Err(mpsc::error::TrySendError::Full(_)))
+        {
+            self.dropped.fetch_add(1, Ordering::Relaxed);
         }
     }
 

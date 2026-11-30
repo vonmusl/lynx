@@ -80,7 +80,7 @@ fn a_chain_deeper_than_the_depth_is_refused() {
 #[test]
 fn the_authority_itself_fits_depth_zero() {
     let root = one("root.pem");
-    assert_eq!(validate(&[root.clone()], &root, 0, &ValidityCheck::HostClock).unwrap().keys(), &[root.public_key()]);
+    assert_eq!(validate(std::slice::from_ref(&root), &root, 0, &ValidityCheck::HostClock).unwrap().keys(), &[root.public_key()]);
 }
 
 /// FR-002: an issuer that is not a CA, and an anchor whose path length forbids an authority below it,

@@ -1,0 +1,9 @@
+Cargo.toml:7:source
+Cargo.toml:8:source
+Cargo.toml:9:rename
+Cargo.toml:10:unlisted
+Cargo.toml:11:pin
+Cargo.toml:12:random
+Cargo.toml:13:unlisted
+Cargo.toml:13:path
+Cargo.toml:15:patch
