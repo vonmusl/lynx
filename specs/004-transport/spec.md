@@ -5,7 +5,7 @@
 ## Purpose and Scope
 
 Two lynx nodes talk over the connections of a peer-to-peer transport, iroh's protocol: QUIC whose
-handshake is mutual TLS 1.3 with raw public keys, one preferred cipher suite, one post-quantum
+handshake is mutual TLS 1.3 with raw public keys, one cipher suite, one post-quantum
 hybrid key exchange and one signature scheme. A node has one **endpoint**, bound to one UDP port,
 from which it dials peers by their key and accepts them. Right after the handshake the two ends
 exchange their certificate chains and admit or refuse each other; only then does the application
@@ -165,7 +165,7 @@ timeout and see the connection end as silent.
   - **Standard**: [RFC-9000] §5 (clause not verified)
   - **Code**: —
   - **Test**: —
-- **FR-002** `[pending]` — The system MUST open every connection with the TLS 1.3 handshake inside QUIC version 1, each end proving its Ed25519 key as a raw public key, with no certificate in the handshake; agree only the sntrup761 + X25519 hybrid key exchange — under the TLS group number the instance is configured with, the private-use number 0xFE31 by default, the session secret depending on both halves —, refusing a peer that does not offer it; offer ChaCha20-Poly1305 as the preferred suite, so that two lynx nodes always agree it, and AES-128-GCM only after it, as the transport requires for the Initial packets (AD-05); and protect the Initial packets as QUIC fixes them.
+- **FR-002** `[pending]` — The system MUST open every connection with the TLS 1.3 handshake inside QUIC version 1, each end proving its Ed25519 key as a raw public key, with no certificate in the handshake; agree only the sntrup761 + X25519 hybrid key exchange — under the TLS group number the instance is configured with, the private-use number 0xFE31 by default, the session secret depending on both halves —, refusing a peer that does not offer it; offer and accept ChaCha20-Poly1305 as the only suite, refusing a peer that does not offer it; and protect the Initial packets as QUIC fixes them, with AES-128-GCM, which is never offered as a suite (AD-05).
   - **Standard**: [RFC-8446] §4.2.7 · [RFC-7250] §4.1 · [RFC-9001] §5 · [RFC-8439] §2.8 · [NTRU-PRIME] · [RFC-7748] §5 (clause not verified)
   - **Code**: —
   - **Test**: —
@@ -304,16 +304,16 @@ timeout and see the connection end as silent.
 - **How it reaches the goal**: the transport's TLS is the audited one, given lynx's own profile; lynx admits every peer itself, right after the handshake, and bounds what a peer can make the endpoint hold (FR-004, FR-013)
 - **Safeguard**: the transport is wrapped in one module and named nowhere else; no type of it reaches the application; advisories are tracked and the version raised; the migration path is an audited transport when one exists
 
-### AD-05 — AES-128-GCM offered after ChaCha20-Poly1305
+### AD-05 — The transport carried with two patches of lynx's own
 
-- **Standard**: [RFC-9001] §5.2 (clause not verified)
-- **What the standard asks**: QUIC protects its Initial packets with AES-128-GCM; constitution Principle III accepts AES there and nowhere else
-- **What the system does**: gives the transport AES-128-GCM among the TLS 1.3 suites, after ChaCha20-Poly1305, because the transport takes the Initial packets' cipher only from that list (FR-002)
-- **Concept**: the suite is present so that QUIC can protect its Initial packets; a lynx node never prefers it
-- **Reason**: the transport accepts no other way to name the Initial cipher
-- **Goal**: ChaCha20-Poly1305 on every connection between lynx nodes, with QUIC working as it must
-- **How it reaches the goal**: every lynx node offers ChaCha20-Poly1305 first, and the accepting end takes the dialing end's order, so two lynx nodes always agree it
-- **Safeguard**: a peer that asks for AES-128-GCM must still be admitted, and AES-128-GCM is not a weak cipher; the migration path is a transport that takes the Initial cipher apart from the suites, after which the suite leaves the list
+- **Standard**: [RFC-9001] §5.2 · [RFC-8446] §2.2 (clause not verified)
+- **What the standard asks**: QUIC protects its Initial packets with AES-128-GCM, a cipher apart from the suites TLS negotiates; TLS 1.3 lets a server issue tickets and accept early data, which constitution Principle VI forbids lynx; constitution Principle XI takes every dependency from its crates.io release
+- **What the system does**: builds the transport from its crates.io release with two patches under `patches/`: one takes the Initial packets' cipher apart from the suites, so ChaCha20-Poly1305 can be the only one; the other lets an endpoint issue, keep and accept no ticket and no early data, on both ends (FR-002, FR-006)
+- **Concept**: the release, verified by its checksum, plus two small changes lynx reviews and keeps in the open
+- **Reason**: the transport's release takes the Initial cipher only from the negotiable suites, and always issues tickets and accepts early data when it accepts a connection
+- **Goal**: ChaCha20-Poly1305 alone on every connection, and a full handshake every time
+- **How it reaches the goal**: the patches are applied to the release's sources before every build, and the build refuses a source whose checksum differs or a patch that does not apply
+- **Safeguard**: each patch is a few dozen lines with its own tests, run with the transport's; the migration path is the transport carrying equivalent changes, after which the patches are dropped
 
 ### AD-06 — The transport's own random values and keys
 

@@ -35,7 +35,7 @@ meant to shrink.
 
 - iroh's protocol (Purpose and Scope, AD-03): the peer-to-peer transport other nodes speak — the wire that crosses the boundary
 - QUIC version 1, TLS 1.3, raw public keys, QUIC datagrams (FR-001, FR-002, FR-012): the wire protocols that cross the boundary
-- ChaCha20-Poly1305, sntrup761 + X25519, Ed25519, AES-128-GCM after ChaCha20-Poly1305, the private-use group number 0xFE31 (FR-002): the cryptographic primitives, the transport-imposed exception and the default number on the wire
+- ChaCha20-Poly1305, sntrup761 + X25519, Ed25519, AES-128-GCM for the Initial packets only, the private-use group number 0xFE31 (FR-002): the cryptographic primitives, the one QUIC fixes, and the default number on the wire
 - Application-layer protocol negotiation with the version in the name, session resumption, early data, server name (FR-005, FR-006): TLS security parameters
 - UDP (FR-001): the carrier that crosses the network
 - The Mainline distributed table and its signed records (FR-025, FR-026): the public system a node is found through
