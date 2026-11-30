@@ -47,7 +47,7 @@ The list is closed:
 
 | For what | Primitive | Reference |
 |---|---|---|
-| Authenticated cipher on every connection | ChaCha20-Poly1305, the TLS 1.3 suite every lynx node prefers and two lynx nodes negotiate | [RFC-8439] · [RFC-8446] · [DJB-CHACHA] · [DJB-POLY1305] |
+| Authenticated cipher on every connection | ChaCha20-Poly1305, the only TLS 1.3 suite | [RFC-8439] · [RFC-8446] · [DJB-CHACHA] · [DJB-POLY1305] |
 | Key exchange on every connection | sntrup761 + X25519, hybrid — post-quantum and classical together, the only group accepted | [NTRU-PRIME] · [SNTRUP-SSH] · [DJB-CURVE25519] · [RFC-7748] |
 | Node keys, signatures and certificates | Ed25519 | [DJB-ED25519] · [RFC-8032] |
 | Hashing, key derivation, keyed hashing, identifiers | BLAKE3, whose compression is ChaCha's quarter round | [BLAKE3] |
@@ -68,10 +68,7 @@ The list is closed:
   the TLS handshake already sends without secrecy.
 - **Any other exception is written.** A primitive outside the list enters only where an outside
   party demands it and there is no alternative, or by the maintainer's decision; each is an entry in
-  the *Accepted Deviations* of the specification that uses it. The transport lynx runs on demands
-  AES-128-GCM among the suites it is given, to protect QUIC's Initial packets, and accepts no other
-  way to name that cipher apart: it is therefore offered after ChaCha20-Poly1305, never preferred,
-  and written as an Accepted Deviation until the transport takes the Initial cipher on its own.
+  the *Accepted Deviations* of the specification that uses it.
 - **The transport's own draws are written too.** The random bytes the transport and its QUIC stack
   draw for themselves — connection identifiers, tokens, path probes — come from their generator,
   seeded by the operating system, and not through lynx's randomness interface; that is an Accepted
@@ -130,7 +127,7 @@ damage of a leak to one purpose.
 ### VI. Every Wire Encrypted and Mutually Authenticated
 
 Every connection is **QUIC whose handshake is mutual TLS 1.3 with raw public keys** ([RFC-7250]):
-each end proves its Ed25519 key. The suite two lynx nodes negotiate is ChaCha20-Poly1305 and the key
+each end proves its Ed25519 key. The only suite is ChaCha20-Poly1305 and the key
 exchange is sntrup761 + X25519 ([RFC-8446] §4.2.7, §4.3.2). Every use names its application protocol
 and its version, no session is resumed, no early data is sent, and no server name travels in the
 clear.
@@ -217,6 +214,12 @@ number of locked packages has a ceiling, and lowering that number is a security 
 admit a dependency, and only these: performance, reliability and simplicity** — a significant gain,
 justified in writing, over what our own code would do. The same yardstick decides what leaves. No
 dependency comes from a git URL or a registry other than crates.io.
+
+- **A dependency that falls short is patched in the repository, in the open.** Where a crate stops
+  lynx from meeting this constitution, lynx may change it: each change is a patch file under
+  `patches/`, applied to the crates.io release whose checksum the repository records, small and
+  reviewed, written as an Accepted Deviation of the specification that needs it, and dropped once
+  the crate carries an equivalent change. A patch never adds a dependency.
 
 **Why:** hundreds of third-party packages cannot be audited by anyone. Each one fewer is attack
 surface fewer.
@@ -405,4 +408,4 @@ violation passes only when justified in *Complexity Tracking* and accepted by th
 day-to-day working rules — commands, code conventions, the PR process — are in
 [`AGENTS.md`](../../AGENTS.md), which is subordinate to this document.
 
-**Version**: 2.0.0 | **Ratified**: 2026-11-30 | **Last Amended**: 2026-11-30
+**Version**: 2.1.0 | **Ratified**: 2026-11-30 | **Last Amended**: 2026-11-30
