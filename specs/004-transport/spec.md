@@ -150,7 +150,7 @@ timeout and see the connection end as silent.
 
 ### Functional Requirements
 
-- **FR-001** `[pending]` — The system MUST offer an endpoint that listens on UDP and TCP at the same address and port — an unspecified address meaning every IPv6 and IPv4 address of the host —, from which the application dials an address and accepts whoever dials, says the address it listens on, and closes.
+- **FR-001** `[pending]` — The system MUST offer an endpoint that listens on UDP and TCP at the same address and port — an unspecified address meaning every IPv6 and IPv4 address of the host —, from which the application dials a peer at an IP address and port — always both, never an address alone, since every node may listen on a port of its own — and accepts whoever dials, says the IP address and port it listens on, and closes.
   - **Standard**: [RFC-9000] §5 (clause not verified)
   - **Code**: —
   - **Test**: —
@@ -182,7 +182,7 @@ timeout and see the connection end as silent.
   - **Standard**: —
   - **Code**: —
   - **Test**: —
-- **FR-009** `[pending]` — The system MUST give, of every connection, the peer the handshake proved — its certificate, the chain it presented, its public key, its identifier and address, and the group it was admitted into — and the network address of the other end, and nothing more about who it is.
+- **FR-009** `[pending]` — The system MUST give, of every connection, the peer the handshake proved — its certificate, the chain it presented, its public key, its identifier and address, and the group it was admitted into — and the IP address and port of the other end, and nothing more about who it is.
   - **Standard**: —
   - **Code**: —
   - **Test**: —
@@ -249,7 +249,9 @@ timeout and see the connection end as silent.
 
 ### Key Entities
 
-- **Endpoint**: one address and port, UDP and TCP, from which a node dials and accepts.
+- **Endpoint**: one IP address and port, UDP and TCP, from which a node dials and accepts.
+- **Locator**: the IP address and port a peer is reached at — always both; distinct from the peer's
+  fd00::/8 address, which names it (`specs/001-keys-and-identity`).
 - **Connection**: a proven peer, an agreed version, streams and datagrams, until it ends.
 - **Credentials**: a certificate, the authorities above it, and the private key as a signer.
 - **Proven peer**: certificate, chain, key, identifier, address and group.

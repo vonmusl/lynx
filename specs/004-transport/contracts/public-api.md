@@ -70,6 +70,7 @@ pub struct Endpoint;
 impl Endpoint {
     pub fn bind(options: Options, credentials: Credentials, lists: Lists, random: Arc<dyn Random>) -> Result<Endpoint, Error>;
     pub fn local(&self) -> SocketAddr;
+    // A peer is always dialed at an IP address AND a port (a SocketAddr), never an IP alone.
     pub async fn dial(&self, remote: SocketAddr) -> Result<Connection, Error>;
     pub async fn dial_id(&self, remote: SocketAddr, id: NodeId) -> Result<Connection, Error>;
     pub async fn accept(&self) -> Option<Result<Connection, Error>>;
