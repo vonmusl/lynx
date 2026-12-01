@@ -176,7 +176,7 @@ opens and when the root changes.
   - **Standard**: [LIT-IRONWOOD] · [LIT-YGGDRASIL] (clause not verified)
   - **Code**: —
   - **Test**: —
-- **FR-004** `[pending]` — The system MUST ignore an announcement whose signature does not verify, whose sequence is not newer than one already seen for the same root, whose path holds the node's own key or any key twice, or whose path is longer than the hop limit; and drop a root it has not heard a newer announcement from within the root's lifetime, the tree then settling on the next lowest root still heard.
+- **FR-004** `[pending]` — The system MUST ignore an announcement whose signature does not verify, whose sequence is older than the newest already seen for the same root, whose path holds the node's own key or any key twice, or whose path is longer than the hop limit; and drop a root it has not heard a newer announcement from within the root's lifetime, the tree then settling on the next lowest root still heard.
   - **Standard**: [NIST-800-53] SI-10 (clause not verified)
   - **Code**: —
   - **Test**: —
@@ -192,7 +192,7 @@ opens and when the root changes.
   - **Standard**: [LIT-PKARR] (clause not verified)
   - **Code**: —
   - **Test**: —
-- **FR-008** `[pending]` — The system MUST take an answer only when its record's signature verifies under the key it carries, that key matches what was looked up — it gives back the address sought, lies in the subnet sought, or is the key sought —, and the record is not older than one already seen for the same key; ignore any other answer; and fail a lookup of a subnet that two different keys answer, naming both.
+- **FR-008** `[pending]` — The system MUST take an answer only when its record's signature verifies under the key it carries, that key matches what was looked up — it gives back the address sought, lies in the subnet sought, or is the key sought —, and the record is not older than one already seen for the same key; ignore any other answer; and fail a lookup of a subnet that two different keys answer within its settling time, naming both.
   - **Standard**: [LIT-PKARR] · [NIST-800-53] SI-10 (clause not verified)
   - **Code**: —
   - **Test**: —
@@ -208,11 +208,11 @@ opens and when the root changes.
   - **Standard**: —
   - **Code**: —
   - **Test**: —
-- **FR-012** `[pending]` — The system MUST bound what a link can make the node do, by the limits of the table below: the size of every message, read whole and refused when it does not form a value of the expected type; the lookups a link may send each second; the lookups a node tracks at once; the hops a path or a lookup may take; and the records a node keeps; and end a link that sends a message over its size or that does not decode.
+- **FR-012** `[pending]` — The system MUST bound what a link can make the node do, by the limits of the table below: the size of every message, read whole and refused when it does not form a value of the expected type; the messages a link may send each second; the lookups a node tracks at once; the hops a path or a lookup may take; and the records a node keeps; and end a link that sends a message over its size or that does not decode.
   - **Standard**: [NIST-800-53] SC-5 · [NIST-800-53] SI-10 (clause not verified)
   - **Code**: —
   - **Test**: —
-- **FR-013** `[pending]` — The system MUST offer the application the lookup — by address or by key, giving back the whole key — and the lookup's state as a subscription — the links, each with its peer's key and whether it is on the tree, the root, the parent and the node's distance from the root —, delivering the whole picture first and then each change when it happens; and show no filter, announcement, path or record.
+- **FR-013** `[pending]` — The system MUST offer the application the lookup by address — a node's address, or one in its subnet —, giving back the whole key, and the lookup's state as a subscription — the links, each with its peer's key and whether it is on the tree, the root, the parent and the node's distance from the root —, delivering the whole picture first and then each change when it happens; and show no filter, announcement, path or record.
   - **Standard**: —
   - **Code**: —
   - **Test**: —
@@ -232,9 +232,12 @@ the configuration says; the configuration sets only the cap of links and the dea
 | A message on a link | 4 KiB |
 | A filter | 8 192 bits; each entry sets 8 of them |
 | The hops of a path to the root, or of a lookup | 32 |
-| Lookups a link may send | 64 per second |
+| Messages a link may send | 64 per second, in bursts of up to 64; the rest dropped |
 | Lookups a node tracks at once, its own and those it passes on | 4 096 |
+| How long a node holds a lookup it passed on, and the longest deadline a configuration may give | 10 s |
+| How long a lookup of a subnet waits, after its first answer, for an answer from another key — its settling time | as long as the first answer took, and at least 20 ms |
 | Records a node keeps of the nodes it found | 4 096, the least recently used leaving first |
+| How long a record found serves, before the node is looked up again — the record's lifetime | 300 s |
 | The root's interval between announcements | 60 s |
 | The root's lifetime without a newer announcement | 180 s |
 | The back-off before dialing a configured peer again | 1 s, doubling up to 60 s |
@@ -260,6 +263,19 @@ the configuration says; the configuration sets only the cap of links and the dea
   the root's lifetime and 10 s more.
 - **SC-004**: Every forged answer and announcement in the tests — wrong key, bad signature, an older
   sequence, a path through the node itself — is ignored, in 100% of the tests.
+
+## Accepted Deviations
+
+### AD-01 — BLAKE3 from an implementation without a public audit
+
+- **Standard**: [BLAKE3] §2 (clause not verified)
+- **What the standard asks**: nothing about audits; constitution Principle IV asks for an audited implementation first
+- **What the system does**: places a subnet's entry in a filter with the reference implementation of BLAKE3, which has no public third-party security audit (FR-005)
+- **Concept**: the reference implementation, by the function's designers, is accepted until an audited one exists
+- **Reason**: BLAKE3 is the hash of the constitution's closed list, no audited implementation of it is known, and the maintainer chose it for the filters
+- **Goal**: filter positions both ends compute alike, spread evenly whatever the keys
+- **How it reaches the goal**: the implementation is the designers' own, tested against the official vectors, and pinned to the version the transport already uses
+- **Safeguard**: a filter only steers where a lookup goes; it never admits a peer, verifies a signature or protects a secret, so a flaw in the hash can at most send a lookup down a needless link or miss a node, and the answer is still checked against its key; the hash is used in one module, and the migration path is an audited implementation when one exists, at the maintainer's decision
 
 ## Assumptions
 
