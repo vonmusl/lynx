@@ -1,6 +1,6 @@
 # lynx
 
-**A peer-to-peer VPN where a node's address is its key — inspired by Yggdrasil and iroh, but P2P-first.**
+**A peer-to-peer VPN where a node's address is its key — built on iroh, inspired by Yggdrasil.**
 
 ## 📚 Contents
 
@@ -37,7 +37,7 @@
 
 🛰️ **Direct paths first, no server needed.** Peers talk to each other directly over UDP. A node publishes its addresses in the public Mainline distributed table under a record its key signs, so another can find it knowing only its key, and asks its router to map its port. Relays are planned, and will carry only the end-to-end cipher: a relay never decrypts what passes through it.
 
-🧪 **Inspirations.** From Yggdrasil, lynx takes the idea of an IPv6 address that names a key and a tunnel device that carries it. From iroh, it takes — and runs on — dialing a peer by its key over QUIC and preferring the direct path. Unlike either, lynx admits peers by a chain of keys to a root the network's operator owns.
+🧪 **Built on iroh, inspired by Yggdrasil.** lynx runs on iroh: every connection is iroh's, which dials a peer by its key over QUIC and prefers the direct path. From Yggdrasil, lynx takes the idea of an IPv6 address that names a key and a tunnel device that carries it. Unlike either, lynx admits peers by a chain of keys to a root the network's operator owns.
 
 ---
 

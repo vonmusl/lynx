@@ -6,7 +6,7 @@
 # application can opt out of any.
 [package]
 name = "lynx-core"
-description = "The transfer layer of lynx: identity, chain validation, membership lists and a post-quantum peer-to-peer transport"
+description = "The transfer layer of lynx: identity, chain validation, membership lists and a post-quantum peer-to-peer transport on iroh"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true

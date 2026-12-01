@@ -36,7 +36,7 @@ It runs the Spec Kit CLI one-off, at the version pinned in `specs/agent-setup.sh
 
 ## What this repository is
 
-**lynx** is a peer-to-peer VPN and the transfer layer under it, inspired by Yggdrasil and iroh, but P2P-first. It is a Cargo workspace of two crates:
+**lynx** is a peer-to-peer VPN and the transfer layer under it, built on iroh and inspired by Yggdrasil. It is a Cargo workspace of two crates:
 
 | Crate | What it is |
 |---|---|
