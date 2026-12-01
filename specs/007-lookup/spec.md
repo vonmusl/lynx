@@ -164,62 +164,62 @@ opens and when the root changes.
 
 ### Functional Requirements
 
-- **FR-001** `[pending]` — The system MUST keep links with other nodes, each link a connection of `specs/004-transport` — handshake, admission and cipher — under the lookup protocol's name: dial the peers the configuration names, by key, and keep each one linked, dialing it again after a back-off when its link ends; accept links from admitted peers; keep one link per peer; keep no more links than the cap the configuration gives; and keep no link, answer no lookup and send none to the network when the instance disables the lookup.
+- **FR-001** `[implemented]` — The system MUST keep links with other nodes, each link a connection of `specs/004-transport` — handshake, admission and cipher — under the lookup protocol's name: dial the peers the configuration names, by key, and keep each one linked, dialing it again after a back-off when its link ends; accept links from admitted peers; keep one link per peer; keep no more links than the cap the configuration gives; and keep no link, answer no lookup and send none to the network when the instance disables the lookup.
   - **Standard**: [LIT-IRONWOOD] (clause not verified)
-  - **Code**: —
-  - **Test**: —
-- **FR-002** `[pending]` — The system MUST name, on every link, the lookup protocol and its version — the name `lynx-lookup`, a slash and the version number —, apart from the application's protocol, so that an application's connection never carries a lookup and a link never carries the application's data; and refuse a link with no version in common in the handshake.
+  - **Code**: `crates/lynx-core/src/lookup/node.rs`, `crates/lynx-core/src/transport/endpoint.rs`
+  - **Test**: `crates/lynx-core/src/lookup/tests.rs`
+- **FR-002** `[implemented]` — The system MUST name, on every link, the lookup protocol and its version — the name `lynx-lookup`, a slash and the version number —, apart from the application's protocol, so that an application's connection never carries a lookup and a link never carries the application's data; and refuse a link with no version in common in the handshake.
   - **Standard**: [RFC-7301] §3.2 (clause not verified)
-  - **Code**: —
-  - **Test**: —
-- **FR-003** `[pending]` — The system MUST build a tree over its links with no coordinator: the root is the node whose key is lowest as a 256-bit number — the one with the most leading zero bits —; the root announces itself to its links in an announcement its key signs, with a sequence that grows with each announcement, renewed at the root's interval; every other node takes as parent the link that offers the lowest root and, for that root, the shortest path to it, and passes the root's newest announcement on to its other links with the path to the root it follows, its own key appended.
+  - **Code**: `crates/lynx-core/src/transport/endpoint.rs`, `crates/lynx-core/src/config/mod.rs`
+  - **Test**: `crates/lynx-core/src/lookup/tests.rs`
+- **FR-003** `[implemented]` — The system MUST build a tree over its links with no coordinator: the root is the node whose key is lowest as a 256-bit number — the one with the most leading zero bits —; the root announces itself to its links in an announcement its key signs, with a sequence that grows with each announcement, renewed at the root's interval; every other node takes as parent the link that offers the lowest root and, for that root, the shortest path to it, and passes the root's newest announcement on to its other links with the path to the root it follows, its own key appended.
   - **Standard**: [LIT-IRONWOOD] · [LIT-YGGDRASIL] (clause not verified)
-  - **Code**: —
-  - **Test**: —
-- **FR-004** `[pending]` — The system MUST ignore an announcement whose signature does not verify, whose sequence is older than the newest already seen for the same root, whose path holds the node's own key or any key twice, or whose path is longer than the hop limit; and drop a root it has not heard a newer announcement from within the root's lifetime, the tree then settling on the next lowest root still heard.
+  - **Code**: `crates/lynx-core/src/lookup/tree.rs`, `crates/lynx-core/src/lookup/node.rs`, `crates/lynx-core/src/lookup/wire.rs`
+  - **Test**: `crates/lynx-core/src/lookup/tests.rs`
+- **FR-004** `[implemented]` — The system MUST ignore an announcement whose signature does not verify, whose sequence is older than the newest already seen for the same root, whose path holds the node's own key or any key twice, or whose path is longer than the hop limit; and drop a root it has not heard a newer announcement from within the root's lifetime, the tree then settling on the next lowest root still heard.
   - **Standard**: [NIST-800-53] SI-10 (clause not verified)
-  - **Code**: —
-  - **Test**: —
-- **FR-005** `[pending]` — The system MUST keep, for each link on the tree — its parent and its children —, a filter of the subnets reachable through it, and send over each such link the filter of the node's own subnet together with the filters it received over its other links on the tree, whenever that union changes; send an empty filter over a link that leaves the tree; and place an entry in a filter by the subnet's partial key (`specs/001-keys-and-identity`, FR-011), hashed to the filter's positions.
+  - **Code**: `crates/lynx-core/src/lookup/tree.rs`
+  - **Test**: `crates/lynx-core/src/lookup/tests.rs`
+- **FR-005** `[implemented]` — The system MUST keep, for each link on the tree — its parent and its children —, a filter of the subnets reachable through it, and send over each such link the filter of the node's own subnet together with the filters it received over its other links on the tree, whenever that union changes; send an empty filter over a link that leaves the tree; and place an entry in a filter by the subnet's partial key (`specs/001-keys-and-identity`, FR-011), hashed to the filter's positions.
   - **Standard**: [LIT-IRONWOOD] · [BLAKE3] (clause not verified)
-  - **Code**: —
-  - **Test**: —
-- **FR-006** `[pending]` — The system MUST look up a node by an address, by an address in its subnet, or by its key: send the lookup, under a random identifier, over each link on the tree whose filter holds the subnet sought; and, at each node a lookup reaches, pass it on the same way over every other link on the tree, never back over the link it came by, dropping a lookup whose identifier it has already seen or that has passed the hop limit.
+  - **Code**: `crates/lynx-core/src/lookup/filter.rs`, `crates/lynx-core/src/lookup/node.rs`
+  - **Test**: `crates/lynx-core/src/lookup/tests.rs`
+- **FR-006** `[implemented]` — The system MUST look up a node by an address, by an address in its subnet, or by its key: send the lookup, under a random identifier, over each link on the tree whose filter holds the subnet sought; and, at each node a lookup reaches, pass it on the same way over every other link on the tree, never back over the link it came by, dropping a lookup whose identifier it has already seen or that has passed the hop limit.
   - **Standard**: [LIT-IRONWOOD] · [RFC-4086] (clause not verified)
-  - **Code**: —
-  - **Test**: —
-- **FR-007** `[pending]` — The system MUST answer a lookup that names the node itself — its key matching the partial key sought, or equal to the key sought — with its current record, sent back along the links the lookup came by; and keep its record current, signed by its key with the time it was made, whenever its locators change.
+  - **Code**: `crates/lynx-core/src/lookup/node.rs`, `crates/lynx-core/src/lookup/wire.rs`
+  - **Test**: `crates/lynx-core/src/lookup/tests.rs`
+- **FR-007** `[implemented]` — The system MUST answer a lookup that names the node itself — its key matching the partial key sought, or equal to the key sought — with its current record, sent back along the links the lookup came by; and keep its record current, signed by its key with the time it was made, whenever its locators change.
   - **Standard**: [LIT-PKARR] (clause not verified)
-  - **Code**: —
-  - **Test**: —
-- **FR-008** `[pending]` — The system MUST take an answer only when its record's signature verifies under the key it carries, that key matches what was looked up — it gives back the address sought, lies in the subnet sought, or is the key sought —, and the record is not older than one already seen for the same key; ignore any other answer; and fail a lookup of a subnet that two different keys answer within its settling time, naming both.
+  - **Code**: `crates/lynx-core/src/lookup/node.rs`, `crates/lynx-core/src/lookup/wire.rs`, `crates/lynx-core/src/transport/found.rs`
+  - **Test**: `crates/lynx-core/src/lookup/tests.rs`
+- **FR-008** `[implemented]` — The system MUST take an answer only when its record's signature verifies under the key it carries, that key matches what was looked up — it gives back the address sought, lies in the subnet sought, or is the key sought —, and the record is not older than one already seen for the same key; ignore any other answer; and fail a lookup of a subnet that two different keys answer within its settling time, naming both.
   - **Standard**: [LIT-PKARR] · [NIST-800-53] SI-10 (clause not verified)
-  - **Code**: —
-  - **Test**: —
-- **FR-009** `[pending]` — The system MUST answer a lookup from what it already knows, without asking the network, when the node sought is the node itself, a peer it holds a connection to, or a node it found within the record's lifetime; ask the network once for a node however many times it is looked up at once; and end a lookup no node answered within the deadline the configuration gives, with an error naming what was looked up and the deadline.
+  - **Code**: `crates/lynx-core/src/lookup/node.rs`, `crates/lynx-core/src/lookup/wire.rs`
+  - **Test**: `crates/lynx-core/src/lookup/tests.rs`
+- **FR-009** `[implemented]` — The system MUST answer a lookup from what it already knows, without asking the network, when the node sought is the node itself, a peer it holds a connection to, or a node it found within the record's lifetime; ask the network once for a node however many times it is looked up at once; and end a lookup no node answered within the deadline the configuration gives, with an error naming what was looked up and the deadline.
   - **Standard**: —
-  - **Code**: —
-  - **Test**: —
-- **FR-010** `[pending]` — The system MUST give the transport the locators a lookup found, so that a dial by key alone reaches the node at them; and, when the transport dials a key with no locators, look the key up among the nodes alongside the public table, the first record found serving the dial. What a lookup finds is a hint: the handshake still proves the key.
+  - **Code**: `crates/lynx-core/src/lookup/node.rs`, `crates/lynx-core/src/transport/endpoint.rs`, `crates/lynx-core/src/transport/mod.rs`
+  - **Test**: `crates/lynx-core/src/lookup/tests.rs`
+- **FR-010** `[implemented]` — The system MUST give the transport the locators a lookup found, so that a dial by key alone reaches the node at them; and, when the transport dials a key with no locators, look the key up among the nodes alongside the public table, the first record found serving the dial. What a lookup finds is a hint: the handshake still proves the key.
   - **Standard**: [LIT-IROH] (clause not verified)
-  - **Code**: —
-  - **Test**: —
-- **FR-011** `[pending]` — The system MUST put in its record its locators — its IP addresses and ports, and its relay when it has one — and nothing else: no chain, group, peer or name.
+  - **Code**: `crates/lynx-core/src/transport/found.rs`, `crates/lynx-core/src/transport/endpoint.rs`
+  - **Test**: `crates/lynx-core/src/lookup/tests.rs`
+- **FR-011** `[implemented]` — The system MUST put in its record its locators — its IP addresses and ports, and its relay when it has one — and nothing else: no chain, group, peer or name.
   - **Standard**: —
-  - **Code**: —
-  - **Test**: —
-- **FR-012** `[pending]` — The system MUST bound what a link can make the node do, by the limits of the table below: the size of every message, read whole and refused when it does not form a value of the expected type; the messages a link may send each second; the lookups a node tracks at once; the hops a path or a lookup may take; and the records a node keeps; and end a link that sends a message over its size or that does not decode.
+  - **Code**: `crates/lynx-core/src/lookup/wire.rs`, `crates/lynx-core/src/transport/found.rs`
+  - **Test**: `crates/lynx-core/src/lookup/tests.rs`
+- **FR-012** `[implemented]` — The system MUST bound what a link can make the node do, by the limits of the table below: the size of every message, read whole and refused when it does not form a value of the expected type; the messages a link may send each second; the lookups a node tracks at once; the hops a path or a lookup may take; and the records a node keeps; and end a link that sends a message over its size or that does not decode.
   - **Standard**: [NIST-800-53] SC-5 · [NIST-800-53] SI-10 (clause not verified)
-  - **Code**: —
-  - **Test**: —
-- **FR-013** `[pending]` — The system MUST offer the application the lookup by address — a node's address, or one in its subnet —, giving back the whole key, and the lookup's state as a subscription — the links, each with its peer's key and whether it is on the tree, the root, the parent and the node's distance from the root —, delivering the whole picture first and then each change when it happens; and show no filter, announcement, path or record.
+  - **Code**: `crates/lynx-core/src/lookup/wire.rs`, `crates/lynx-core/src/lookup/filter.rs`, `crates/lynx-core/src/lookup/node.rs`
+  - **Test**: `crates/lynx-core/src/lookup/tests.rs`
+- **FR-013** `[implemented]` — The system MUST offer the application the lookup by address — a node's address, or one in its subnet —, giving back the whole key, and the lookup's state as a subscription — the links, each with its peer's key and whether it is on the tree, the root, the parent and the node's distance from the root —, delivering the whole picture first and then each change when it happens; and show no filter, announcement, path or record.
   - **Standard**: —
-  - **Code**: —
-  - **Test**: —
-- **FR-014** `[pending]` — The system MUST report every failure of this domain as a typed error of its module that says the operation — link, announce, filter, look up, answer —, the peer or what was looked up, the cause, and the limit involved.
+  - **Code**: `crates/lynx-core/src/transport/endpoint.rs`, `crates/lynx-core/src/lookup/mod.rs`, `crates/lynx-core/src/lookup/node.rs`
+  - **Test**: `crates/lynx-core/src/lookup/tests.rs`
+- **FR-014** `[implemented]` — The system MUST report every failure of this domain as a typed error of its module that says the operation — link, announce, filter, look up, answer —, the peer or what was looked up, the cause, and the limit involved.
   - **Standard**: [NIST-800-53] SI-11 (clause not verified)
-  - **Code**: —
-  - **Test**: —
+  - **Code**: `crates/lynx-core/src/lookup/mod.rs`, `crates/lynx-core/src/transport/endpoint.rs`
+  - **Test**: `crates/lynx-core/src/lookup/tests.rs`
 
 ### Limits
 

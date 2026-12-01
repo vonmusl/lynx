@@ -40,7 +40,7 @@ rules="
 	getrandom=random/
 	toml=config/
 	serde=config/
-	futures_util=transport/mod.rs"
+	futures_util=transport/mod.rs,transport/found.rs"
 
 check() {
 	if [ "$2" = ok ]; then

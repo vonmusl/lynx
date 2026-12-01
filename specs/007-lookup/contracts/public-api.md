@@ -15,7 +15,7 @@ pub struct Options {
 pub struct Lookup {
     pub enabled: bool,
     pub peers: Vec<LookupPeer>,
-    pub links: usize,        // 1 to the endpoint's connections
+    pub links: usize,        // at least 1; links count against the endpoint's connections too
     pub deadline: Duration,  // 100 ms to 10 s
 }
 
@@ -48,8 +48,8 @@ impl Endpoint {
     /// or a lookup among the nodes within the deadline.
     pub async fn lookup(&self, address: Ipv6Addr) -> Result<PublicKey, lookup::Error>;
 
-    /// The lookup's state: the whole picture now, then each change.
-    pub fn lookup_state(&self) -> lookup::Watch;
+    /// The lookup's state: the whole picture now, then each change; `None` when the lookup is off.
+    pub fn lookup_state(&self) -> Option<lookup::Watch>;
 }
 ```
 
@@ -61,15 +61,16 @@ impl Endpoint {
 pub struct State { pub root: PublicKey, pub parent: Option<PublicKey>, pub distance: u8,
                    pub links: Vec<LinkInfo>, pub unlinked: Vec<(PublicKey, String)> }
 pub struct LinkInfo { pub key: PublicKey, pub dialed: bool, pub on_tree: bool }
-pub struct Watch;  // now() -> State; changed().await -> State
+pub struct Watch;  // now() -> State; changed().await -> Option<State>, None once the node is gone
 
 pub enum Error {
-    NotLynxAddress { address, prefix, reason },   // not a node's address or a subnet's under the prefix
-    Disabled { address },                          // the lookup is off and nothing known answers
-    NoLink { address },                            // no link to ask
-    NotFound { address, deadline },                // no node answered within the deadline
-    Ambiguous { address, keys },                   // a subnet two keys answered
-    Full { address, limit },                       // 4 096 lookups held
-    Closed,                                        // the endpoint is closed
+    NotLynxAddress { address, reason },       // not a node's address, nor one in a subnet, under the prefix
+    Disabled { address },                     // the lookup is off and no known peer holds it
+    NoLink { address },                       // no link to ask, and no known node holds it
+    NotFound { address, deadline },           // no node answered within the deadline
+    Ambiguous { address, first, second },     // two keys answered a subnet's lookup
+    Full { address, limit },                  // 4 096 lookups under way
+    Random { address, reason },               // the randomness interface gave no identifier
+    Closed { address },                       // the endpoint is closed
 }
 ```

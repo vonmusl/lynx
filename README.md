@@ -37,6 +37,8 @@
 
 🛰️ **Direct paths first, no server needed.** Peers talk to each other directly over UDP. A node publishes its addresses in the public Mainline distributed table under a record its key signs, so another can find it knowing only its key, and asks its router to map its port. Relays are planned, and will carry only the end-to-end cipher: a relay never decrypts what passes through it.
 
+🔍 **An address finds its node.** Since no address holds a whole key, lynx finds the rest the way Yggdrasil does: each node keeps a few links to other nodes of its network, the links form a tree rooted at the lowest key, and each tree link carries a filter of the subnets behind it. A lookup for an address follows only the links whose filter holds it; the node it names answers with its locators under its own signature, and the node that asked checks the key against the address and dials it directly. The links carry lookups and nothing else: traffic always goes straight between the two nodes.
+
 🧪 **Built on iroh, inspired by Yggdrasil.** lynx runs on iroh: every connection is iroh's, which dials a peer by its key over QUIC and prefers the direct path. From Yggdrasil, lynx takes the idea of an IPv6 address that names a key and a tunnel device that carries it. Unlike either, lynx admits peers by a chain of keys to a root the network's operator owns.
 
 ---
@@ -45,7 +47,7 @@
 
 | Crate | What it is |
 |---|---|
-| `lynx-core` | The library: identity, chains of keys, the whitelist and the blacklist, and the transport on iroh |
+| `lynx-core` | The library: identity, chains of keys, the whitelist and the blacklist, the transport on iroh, and the lookup among nodes |
 | `lynx-vpn` | The VPN, built as the binary `lynx`: the tunnel device, routing between addresses and peers, and the command line |
 
 ---
@@ -54,7 +56,7 @@
 
 🥇 lynx uses Daniel J. Bernstein's primitives and accepts no weaker fallback: ChaCha20-Poly1305 is the only TLS 1.3 suite, the key exchange is the post-quantum hybrid sntrup761 + X25519, keys, signatures and the links of a chain are Ed25519, and hashing, where lynx needs it, is BLAKE3. There is no AES (beyond what QUIC itself fixes for its first packets), no RSA, no NIST curve and no TLS before 1.3.
 
-> ⚠️ Not every implementation lynx uses has had a public security audit. The sntrup761 implementation, the hybrid key exchange's combiner, and iroh and its QUIC stack are among those without one; lynx also carries two small patches of its own to iroh, kept in the open under `patches/`. Each is recorded, with its safeguard and its migration path, in the *Accepted Deviations* of the specification that uses it. Moving to audited implementations is planned once the first version works.
+> ⚠️ Not every implementation lynx uses has had a public security audit. The sntrup761 implementation, the hybrid key exchange's combiner, the BLAKE3 implementation the lookup's filters use, and iroh and its QUIC stack are among those without one; lynx also carries two small patches of its own to iroh, kept in the open under `patches/`. Each is recorded, with its safeguard and its migration path, in the *Accepted Deviations* of the specification that uses it. Moving to audited implementations is planned once the first version works.
 
 ---
 
