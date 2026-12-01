@@ -35,6 +35,7 @@ fn the_defaults_are_the_recommended_ones() {
     assert_eq!((options.opening, options.idle), (Duration::from_secs(10), Duration::from_secs(30)));
     assert_eq!(options.table, Table { enabled: true, bootstrap: Vec::new() });
     assert!(options.port_mapping);
+    assert_eq!(options.prefix, Prefix::DEFAULT);
     assert!(options.validate().is_ok());
 }
 
@@ -61,7 +62,7 @@ fn options_out_of_bounds_are_refused_with_their_path() {
 #[cfg(feature = "toml")]
 #[test]
 fn the_toml_form_gives_the_same_configuration() {
-    let endpoint = "[endpoint]\nlisten = \"127.0.0.1:4000\"\nalpn = \"mine\"\nversions = [2, 1]\ngroup = 0xFE42\nport-mapping = false\n\n[endpoint.table]\nenabled = false\nbootstrap = [\"127.0.0.1:6881\"]\n\n[endpoint.limits]\nmessage = 1024\nconnections = 8\nstreams = 4\ndatagrams = 4096\n\n[endpoint.windows]\nconnection = 65536\nstream = 8192\n\n[endpoint.timing]\nopening = \"5s\"\nidle = \"20s\"\n";
+    let endpoint = "[endpoint]\nlisten = \"127.0.0.1:4000\"\nalpn = \"mine\"\nversions = [2, 1]\ngroup = 0xFE42\nport-mapping = false\nprefix = 0x02\n\n[endpoint.table]\nenabled = false\nbootstrap = [\"127.0.0.1:6881\"]\n\n[endpoint.limits]\nmessage = 1024\nconnections = 8\nstreams = 4\ndatagrams = 4096\n\n[endpoint.windows]\nconnection = 65536\nstream = 8192\n\n[endpoint.timing]\nopening = \"5s\"\nidle = \"20s\"\n";
     let config = Config::from_toml(&toml_with(endpoint, &format!("\n[blacklist]\nkeys = [\"{}\"]\n", key("node-b")))).unwrap();
     let expected = Options {
         listen: "127.0.0.1:4000".parse().unwrap(),
@@ -77,6 +78,7 @@ fn the_toml_form_gives_the_same_configuration() {
         idle: Duration::from_secs(20),
         table: Table { enabled: false, bootstrap: vec!["127.0.0.1:6881".to_string()] },
         port_mapping: false,
+        prefix: Prefix::new(0x02).unwrap(),
     };
     assert_eq!(config.options, expected);
     assert_eq!(config.credentials.id(), crate::tls::tests::credentials("node-a").id());
@@ -90,6 +92,20 @@ fn the_toml_form_gives_the_same_configuration() {
 fn a_minimal_toml_takes_the_defaults() {
     let config = Config::from_toml(&toml_with("", "")).unwrap();
     assert_eq!(config.options, Options::default());
+}
+
+/// FR-002, FR-004 (spec 001, FR-012): a prefix whose range has a meaning is refused at its path,
+/// naming the range.
+#[cfg(feature = "toml")]
+#[test]
+fn a_prefix_with_a_meaning_is_refused() {
+    match Config::from_toml(&toml_with("[endpoint]\nprefix = 0xFF\n", "")) {
+        Err(Error::Invalid { path, value, reason }) => {
+            assert_eq!((path, value.as_str()), ("endpoint.prefix", "0xff"));
+            assert!(reason.contains("multicast"), "{reason}");
+        }
+        other => panic!("{other:?}"),
+    }
 }
 
 /// FR-004: an unknown key is refused, naming where it is.

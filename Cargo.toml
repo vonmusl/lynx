@@ -18,8 +18,6 @@ opt-level = 3
 opt-level = 3
 [profile.dev.package.sntrup761]
 opt-level = 3
-[profile.dev.package.blake3]
-opt-level = 3
 
 # The crates lynx patches in the open (constitution, Principle XI; spec 004, AD-05): each is its
 # crates.io release, verified by its checksum and patched by scripts/patched.sh from patches/, which

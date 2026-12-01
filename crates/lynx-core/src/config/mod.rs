@@ -13,6 +13,7 @@ mod toml;
 use std::net::{Ipv6Addr, SocketAddr};
 use std::time::Duration;
 
+use crate::identity::Prefix;
 use crate::lists::Lists;
 use crate::tls::Credentials;
 
@@ -93,6 +94,10 @@ pub struct Options {
     pub table: Table,
     /// Whether the endpoint asks the local router to map its port; on by default (spec 004, FR-027).
     pub port_mapping: bool,
+    /// The octet peers' addresses and subnets are named under; `fd`, the Unique Local range, by
+    /// default (spec 001, FR-012). Another octet separates networks, or — `02` — gives Yggdrasil's own
+    /// addresses; one whose range already has a meaning cannot be built.
+    pub prefix: Prefix,
 }
 
 impl Default for Options {
@@ -112,6 +117,7 @@ impl Default for Options {
             idle: Duration::from_secs(30),
             table: Table::default(),
             port_mapping: true,
+            prefix: Prefix::DEFAULT,
         }
     }
 }

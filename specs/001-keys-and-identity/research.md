@@ -89,6 +89,10 @@ closed list; retire 001 AD-01.
 through `iroh` and `iroh-relay`, under 004 AD-03. The constitution keeps BLAKE3 as the hash of the
 closed list.
 
+The same review finds `rustls-webpki` still declared, though no code has used it since chains of keys
+replaced certificates; it leaves the manifest and the closed list too, and stays in the lock through
+`rustls`.
+
 ## R8 — Test vectors
 
 **Decision**: Yggdrasil's own test key, `bdbacfd8 2240de3d cd123924 cbb55256 fb8dab08 aa98e305

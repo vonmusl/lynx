@@ -37,16 +37,12 @@ iroh-mainline-address-lookup = { version = "0.6.1", optional = true }
 n0-mainline = { version = "0.7", optional = true }
 # TLS 1.3 on ring's primitives, narrowed to lynx's profile (tls/).
 rustls = { version = "0.23.46", default-features = false, features = ["std", "ring"] }
-# Chain validation against a group's authority (cert/).
-rustls-webpki = { version = "0.103.15", default-features = false, features = ["std", "ring"] }
 # The post-quantum half of the key exchange (004 AD-01), pinned to one reviewed version.
 sntrup761 = { version = "=0.4.0", default-features = false, features = ["kgen", "ecap", "dcap"] }
 # X25519, the classical half (004 AD-02); the major version the transport uses.
 curve25519-dalek = { version = "5", default-features = false, features = ["zeroize"] }
 # The identity key; the major version the transport uses.
 ed25519-dalek = { version = "3", default-features = false, features = ["zeroize"] }
-# Identifiers (001 AD-01).
-blake3 = { version = "1.5", features = ["zeroize"] }
 zeroize = "1.9"
 subtle = "2.6"
 tokio = { version = "1.48", default-features = false, features = ["rt", "time", "sync", "macros"] }

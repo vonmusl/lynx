@@ -65,7 +65,20 @@ fn a_key_of_small_order_is_refused() {
     let mut bytes = link("node-a.link").to_bytes();
     bytes[..32].copy_from_slice(&[0u8; 32]);
     bytes[0] = 1; // the neutral point, of order 1
-    assert_eq!(Link::from_bytes(&bytes), Err(Error::Key { which: "key" }));
+    assert_eq!(Link::from_bytes(&bytes), Err(Error::Key { which: "key", reason: "it is a point of small order" }));
+}
+
+/// FR-001 (spec 001, FR-013): a key whose first 128 bits are zero names no node, and is refused as a
+/// link's key and as its key above.
+#[test]
+fn a_key_that_names_no_node_is_refused() {
+    let named_none = "its first 128 bits are zero, so it names no node";
+    let mut bytes = link("node-a.link").to_bytes();
+    bytes[..16].copy_from_slice(&[0u8; 16]);
+    assert_eq!(Link::from_bytes(&bytes), Err(Error::Key { which: "key", reason: named_none }));
+    let mut bytes = link("node-a.link").to_bytes();
+    bytes[32..48].copy_from_slice(&[0u8; 16]);
+    assert_eq!(Link::from_bytes(&bytes), Err(Error::Key { which: "key above", reason: named_none }));
 }
 
 /// FR-002: a leaf under an anchor under the root validates, giving the path's keys, leaf first.

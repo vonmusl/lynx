@@ -37,7 +37,7 @@ Settled in this plan, within those answers (research R2, R4):
 peer's address and subnet), `config/` (the option).
 
 **New dependencies**: none. `blake3` leaves `lynx-core`'s manifest; it stays in the lock, where `iroh`
-and `iroh-relay` use it.
+and `iroh-relay` use it. `rustls-webpki`, declared but unused since chains of keys, leaves too.
 
 **Wire and disk formats**: nothing on the wire changes — identifiers, addresses and UUIDs are names
 computed locally, and never sent. Every node's address, subnet and UUID change; there is no earlier
