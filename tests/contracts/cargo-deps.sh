@@ -36,7 +36,7 @@ failures=0
 # reason is beside it in the manifest, and its audit status in the plan.
 core_dependencies="
 	iroh iroh-mainline-address-lookup n0-mainline rustls
-	sntrup761 curve25519-dalek ed25519-dalek zeroize subtle tokio
+	sntrup761 curve25519-dalek ed25519-dalek blake3 zeroize subtle tokio
 	thiserror getrandom toml serde futures-util"
 core_build=""
 core_dev="tokio"

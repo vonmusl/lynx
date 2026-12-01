@@ -150,6 +150,10 @@ testset() {
 	make_issued "$dir/root" "$dir/direct"
 	make_issued "$dir/root" "$dir/anchor2"
 	make_issued "$dir/anchor2" "$dir/node-c"
+	# The nodes of a lookup's trees (spec 007): eight more under the anchor.
+	for ts_net in 0 1 2 3 4 5 6 7; do
+		make_issued "$dir/anchor" "$dir/net-$ts_net"
+	done
 	make_root "$dir/admin-root"
 	make_issued "$dir/admin-root" "$dir/admin"
 	make_root "$dir/other-root"

@@ -16,6 +16,8 @@ pub mod chain;
 pub mod config;
 pub mod identity;
 pub mod lists;
+#[cfg(feature = "lookup")]
+pub mod lookup;
 pub mod random;
 pub mod tls;
 pub mod transport;

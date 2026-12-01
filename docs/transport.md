@@ -18,4 +18,6 @@
 
 🗺️ **Found with no server.** With the `table` feature and the option on, the endpoint publishes its IP addresses and ports in the Mainline distributed table, under a record its key signs, and looks there for a peer dialed with none; it enters the table by its customary nodes, or those the configuration names. With the `portmapper` feature and the option on, it asks the local router to map its port.
 
+🔗 **Links of the lookup.** With the `lookup` feature and the option on, the endpoint also speaks `lynx-lookup/1`, and routes each accepted connection by the protocol its handshake agreed: the application's go to `accept`, the lookup's links — admitted the same way, counted against the same ceiling, messages of at most 4 KiB — go to the lookup's node, and appear in no event of the endpoint. A task per configured peer keeps it linked. The lookup is also one of the transport's lookups, so a dial by key alone finds a node through the links as well as the table ([lookup.md](lookup.md)). The endpoint counts the peers of the application's connections, which a lookup answers from first.
+
 📣 **Events.** The endpoint publishes a connection opened, a connection ended and how, a peer regrouped, a dial refused over the cap, and a peer refused at its handshake or admission.

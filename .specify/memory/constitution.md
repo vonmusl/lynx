@@ -11,8 +11,8 @@ Standards and references are cited by their identifier in [`specs/standards.md`]
 ### I. Transfer Only
 
 lynx is a **transfer layer**: it proves who a peer is, admits or refuses it, carries bytes and
-packets between peers under one end-to-end cipher, and presents the peer's identity as an IPv6
-address. It does nothing else.
+packets between peers under one end-to-end cipher, presents the peer's identity as an IPv6 address,
+and finds a node from its address by a lookup among the nodes it is linked to. It does nothing else.
 
 - **lynx persists nothing.** The library writes no file, keeps no key store, seals nothing at rest
   and reads no configuration from the environment. Where state and secrets live, whether they are
@@ -24,6 +24,10 @@ address. It does nothing else.
 - **lynx generates no key pair and signs no link for an identity.** It validates a presented chain
   of keys against an authority, under the format it predefines. Roots, anchors, leaves, their keys and
   the links that sign them are made **externally** (Principle V).
+- **A lookup carries lookups, never traffic.** The links a node keeps to find others carry the
+  lookups, their answers and what builds the tree they follow, inspired by Yggdrasil
+  ([LIT-YGGDRASIL]). A packet between two nodes always travels on a connection between them, direct
+  or through a relay; no node forwards another's traffic.
 - An application built on lynx — `lynx-vpn` in this repository among them — may read files, keep
   state and offer tooling; those are its own, and never reach into the library.
 
@@ -137,6 +141,9 @@ clear.
 - **Identity is the handshake's, and only its.** Who the other end is comes from the key the
   handshake proved, and from nothing else; no protocol running on top carries an identity, proof or
   signature of its own about the sender. There is no clear path and no "debug mode" that opens one.
+  A statement a node signs about itself for the nodes beyond its neighbours to check — its record
+  of locators, a root's announcement of itself — is data about that node, checked against its key; it
+  never tells a receiver who handed it on.
 - **Admission comes before the application.** Right after the handshake, before any application
   data, each end presents its chain of keys to the other on the connection, and each validates
   the other's against its root and judges it against its whitelist and blacklist. A chain whose leaf
@@ -188,7 +195,8 @@ path can be opened, and then carries only the end-to-end cipher (Principle III).
 it can lead to a connection, never stand in for the proof the handshake gives.
 
 - **No central server is needed.** A node can be found with no server at all — through a public
-  distributed table its own key signs into — and a relay can be any node with a public address. No
+  distributed table its own key signs into, or by a lookup among the nodes of its network — and a
+  relay can be any node with a public address. No
   server of a third party is ever a default: a relay or a lookup service is used only when the
   configuration names it.
 
@@ -420,4 +428,4 @@ violation passes only when justified in *Complexity Tracking* and accepted by th
 day-to-day working rules — commands, code conventions, the PR process — are in
 [`AGENTS.md`](../../AGENTS.md), which is subordinate to this document.
 
-**Version**: 3.0.0 | **Ratified**: 2026-11-30 | **Last Amended**: 2026-12-01
+**Version**: 3.1.0 | **Ratified**: 2026-11-30 | **Last Amended**: 2026-12-01
