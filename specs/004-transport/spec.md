@@ -1,0 +1,338 @@
+# Specification: Transport
+
+**Domain**: `004-transport`
+
+## Purpose and Scope
+
+Two lynx nodes talk over the connections of a peer-to-peer transport, iroh's protocol: QUIC whose
+handshake is mutual TLS 1.3 with raw public keys, one cipher suite, one post-quantum
+hybrid key exchange and one signature scheme. A node has one **endpoint**, bound to one UDP port,
+from which it dials peers by their key and accepts them. Right after the handshake the two ends
+exchange their chains of keys and admit or refuse each other; only then does the application
+see the connection, which carries messages on streams and packets as datagrams until silence, a
+close or a revocation ends it. A node can be found with no server at all: it publishes its
+addresses in a public distributed table, under a record its own key signs.
+
+**In scope**: the endpoint; dialing by key; finding a peer's addresses — given with the dial, or
+looked up in the public table —; asking the local router to open a port; the TLS profile and the
+key exchange; credentials; admission right after the handshake; the protocol name and its version;
+streams, messages and datagrams; limits and deadlines; keep-alive; the randomness of the handshake;
+how a connection ends; what the application sees of a connection.
+
+**Out of scope**: validating a chain (`specs/002-chains`); the lists a peer is judged by
+(`specs/003-membership`); the options' form (`specs/005-configuration`); relays and the NAT
+traversal they coordinate, a later feature; forwarding through other nodes, a later domain.
+
+## Normative References
+
+| ID | What it governs in this domain |
+|---|---|
+| `RFC-9000` | QUIC: streams, connection IDs, idle timeout, stateless reset, address validation |
+| `RFC-9001` | TLS inside QUIC, and the Initial and Retry packets' protection |
+| `RFC-9221` | QUIC datagrams |
+| `RFC-8446` | TLS 1.3: version, suite, groups, mutual authentication |
+| `RFC-7250` | Raw public keys in the TLS handshake |
+| `RFC-9325` | Secure configuration of TLS |
+| `RFC-7301` | The application protocol, and its version, each use names |
+| `RFC-8439` | ChaCha20-Poly1305 |
+| `NTRU-PRIME` | sntrup761 |
+| `SNTRUP-SSH` | The model of the sntrup761 + X25519 hybrid |
+| `RFC-7748` | X25519 |
+| `RFC-8032` | Ed25519 |
+| `BEP-0005` | The Mainline distributed table |
+| `BEP-0044` | Signed, mutable records in the table |
+| `LIT-PKARR` | Records of addresses published under a public key |
+| `RFC-6887` | Asking the local router for a port mapping |
+| `RFC-8085` | Keep-alive pacing for NAT bindings |
+| `LIT-IROH` | The peer-to-peer transport and its protocol |
+| `NIST-800-53` | Denial-of-service protection, input validation, error handling |
+
+## User Scenarios & Testing *(mandatory)*
+
+### User Story 1 - One endpoint dials by key and accepts (Priority: P1)
+
+A node opens one endpoint on one port; from it, it dials peers by their key and accepts peers, and
+every connection, whichever end opened it, proves both keys before anything else.
+
+**Why this priority**: a single port that both dials and accepts, reached by key, is what direct
+peer-to-peer paths are built on.
+
+**Independent Test**: open two endpoints on loopback; each dials the other by key at its address;
+both connections open, each end seeing the other's proven identity.
+
+**Acceptance Scenarios**:
+
+1. **Given** two endpoints with chains to a common root, **When** one dials the other by key, **Then**
+   both get a connection with the other's proven key, identifier and address
+2. **Given** a dial to a key, **When** the node at the address proves another key, **Then** the
+   handshake ends and no connection exists
+
+---
+
+### User Story 2 - Prove, admit, then carry data (Priority: P1)
+
+After the handshake, both ends exchange their chains on the connection, validate and judge each
+other, and only then hand the connection to the application, under the newest protocol version both
+speak.
+
+**Why this priority**: no application byte may cross before both ends are proven, admitted and speak
+a common version.
+
+**Independent Test**: dial with a chain that fits no group; see the connection closed with the
+refusal's code, and the accepting application never told of it.
+
+**Acceptance Scenarios**:
+
+1. **Given** a peer whose chain fits no group, **When** it dials, **Then** the connection is closed
+   before either application sees it, the dialing end learning the refusal
+2. **Given** a peer whose chain's leaf is not the key it proved, **When** it dials, **Then** it is
+   refused
+3. **Given** overlapping version lists, **When** a connection opens, **Then** both ends use the newest
+   version both speak; **Given** disjoint ones, **Then** the handshake fails
+
+---
+
+### User Story 3 - Messages on streams, packets as datagrams (Priority: P1)
+
+The application opens tagged streams that carry whole messages, by priority, and sends datagrams that
+carry packets without retransmission.
+
+**Why this priority**: streams carry control, datagrams carry the tunnel's packets.
+
+**Independent Test**: send messages on two streams of different priority and datagrams at once; see
+whole messages arrive and datagrams arrive or be lost whole.
+
+**Acceptance Scenarios**:
+
+1. **Given** a message under the size cap, **When** it is sent, **Then** it arrives whole, never split
+2. **Given** a message over the cap, **When** it is sent, **Then** it is refused without sending, naming
+   the size and the cap
+3. **Given** a datagram over the path's current maximum, **When** it is sent, **Then** it is refused,
+   naming the maximum
+
+---
+
+### User Story 4 - Found with no server (Priority: P2)
+
+A node publishes its addresses in the public distributed table; another node that knows only its key
+looks them up there and dials it.
+
+**Why this priority**: a network that needs one operator's server stops when that server does; lynx
+must connect without any.
+
+**Independent Test**: on a table of nodes run on loopback, start two endpoints; one dials the other by
+key alone; the connection opens.
+
+**Acceptance Scenarios**:
+
+1. **Given** a node publishing in the table, **When** another dials its key with no address, **Then**
+   the connection opens at the address the table gave
+2. **Given** a record that another key signed, **When** it is looked up, **Then** it is ignored
+3. **Given** the table disabled, **When** the node runs, **Then** it publishes nothing and looks up
+   nothing
+
+---
+
+### User Story 5 - Limits, deadlines and the end of a connection (Priority: P2)
+
+Every connection and the endpoint as a whole are bounded; keep-alive keeps NAT bindings open; and the
+application learns how each connection ended.
+
+**Why this priority**: an unbounded endpoint is one a peer can exhaust.
+
+**Independent Test**: open one connection over the cap and see it refused; go silent past the idle
+timeout and see the connection end as silent.
+
+**Acceptance Scenarios**:
+
+1. **Given** the connection cap reached, **When** another peer dials, **Then** it is refused before the
+   handshake and the application is told once
+2. **Given** a peer silent past the idle timeout, **When** the timeout passes, **Then** the connection
+   ends and is reported as ended by silence
+
+### Edge Cases
+
+- A chain message larger than its bound, or one that does not arrive within the opening deadline,
+  closes the connection as refused.
+- A connection whose peer is blocked mid-stream ends at once, as revoked, whatever it was sending.
+- A record in the table that is older than one already seen for the same key is ignored.
+
+## Requirements *(mandatory)*
+
+### Functional Requirements
+
+- **FR-001** `[implemented]` — The system MUST offer an endpoint bound to one UDP address and port — an unspecified address meaning every IPv6 and IPv4 address of the host —, from which the application dials a peer by its public key, at the IP addresses and ports it gives — always both, never an address alone, since every node may listen on a port of its own — or at those a lookup finds, and accepts whoever dials; says the IP addresses and ports it listens on; and closes.
+  - **Standard**: [RFC-9000] §5 (clause not verified)
+  - **Code**: `crates/lynx-core/src/transport/endpoint.rs`
+  - **Test**: `crates/lynx-core/src/transport/tests.rs`
+- **FR-002** `[implemented]` — The system MUST open every connection with the TLS 1.3 handshake inside QUIC version 1, each end proving its Ed25519 key as a raw public key, with no certificate in the handshake; agree only the sntrup761 + X25519 hybrid key exchange — under the TLS group number the instance is configured with, the private-use number 0xFE31 by default, the session secret depending on both halves —, refusing a peer that does not offer it; offer and accept ChaCha20-Poly1305 as the only suite, refusing a peer that does not offer it; and protect the Initial packets as QUIC fixes them, with AES-128-GCM, which is never offered as a suite (AD-05).
+  - **Standard**: [RFC-8446] §4.2.7 · [RFC-7250] §4.1 · [RFC-9001] §5 · [RFC-8439] §2.8 · [NTRU-PRIME] · [RFC-7748] §5 (clause not verified)
+  - **Code**: `crates/lynx-core/src/tls/mod.rs`, `crates/lynx-core/src/tls/kx.rs`, `crates/lynx-core/src/transport/endpoint.rs`, `patches/iroh-1.5.0/0001-quic-initial-suite.patch`, `patches/iroh-relay-1.5.0/0001-quic-initial-suite.patch`
+  - **Test**: `crates/lynx-core/src/tls/tests.rs`, `crates/lynx-core/src/tls/kx/tests.rs`, `crates/lynx-core/src/transport/tests.rs`
+- **FR-003** `[implemented]` — The system MUST take, as an end's credentials, its identity key and its chain — its links, leaf first, the leaf's key the identity's public key, up to an authority the peer holds, or none when its own key is one —, refusing credentials whose two parts do not match; use the same credentials when dialing and when accepting; and wipe the key and every copy when it stops being used.
+  - **Standard**: [RFC-8446] §4.4.2 (clause not verified)
+  - **Code**: `crates/lynx-core/src/tls/mod.rs`, `crates/lynx-core/src/transport/endpoint.rs`
+  - **Test**: `crates/lynx-core/src/tls/tests.rs`
+- **FR-004** `[implemented]` — The system MUST, right after the handshake and before any application data, have each end send its chain to the other as one bounded message on the connection's first stream; validate the chain received (`specs/002-chains`), refuse it when its leaf's key is not the key the handshake proved, and judge the proven peer against the whitelist and the blacklist (`specs/003-membership`) and the application's own check; and close a connection that is not admitted, with the refusal's code, before the application learns of it, the other end learning the refusal.
+  - **Standard**: [RFC-8446] §4.4.3 (clause not verified)
+  - **Code**: `crates/lynx-core/src/transport/admit.rs`
+  - **Test**: `crates/lynx-core/src/transport/admit.rs`, `crates/lynx-core/src/transport/tests.rs`
+- **FR-005** `[implemented]` — The system MUST name, in the handshake, the application protocol of the use together with its version — the use's name, a slash and the version number —, the dialing end offering the versions the application gives it, newest first, at most 16, and the accepting end taking the first of them it also speaks; refuse in the handshake, before any stream, a peer with no version in common; and tell the application the version agreed.
+  - **Standard**: [RFC-7301] §3.2 (clause not verified)
+  - **Code**: `crates/lynx-core/src/transport/admit.rs`, `crates/lynx-core/src/transport/endpoint.rs`
+  - **Test**: `crates/lynx-core/src/transport/admit.rs`, `crates/lynx-core/src/transport/tests.rs`
+- **FR-006** `[implemented]` — The system MUST NOT resume a session: no ticket is issued or accepted, no early data is sent or read, and every handshake is full; and the server name MUST NOT travel in the clear.
+  - **Standard**: [RFC-8446] §2.2 · [RFC-9325] §4 (clause not verified)
+  - **Code**: `crates/lynx-core/src/transport/endpoint.rs`, `patches/iroh-1.5.0/0002-session-resumption.patch`
+  - **Test**: `crates/lynx-core/src/transport/tests.rs`
+- **FR-007** `[implemented]` — The system MUST let the dialing end name the node it wants by its public key — its identifier and address following from it —, and end the handshake, with no connection, when the key the other end proves is not that one, telling the dialing end the key it asked for.
+  - **Standard**: [RFC-8446] §6.2 (clause not verified)
+  - **Code**: `crates/lynx-core/src/transport/endpoint.rs`, `crates/lynx-core/src/transport/admit.rs`
+  - **Test**: `crates/lynx-core/src/transport/tests.rs`
+- **FR-009** `[implemented]` — The system MUST give, of every connection, the peer the handshake proved and admission accepted — the chain it presented, its public key, its identifier and address, and the group it was admitted into —, the IP address and port it is reached at now, and nothing more about who it is.
+  - **Standard**: —
+  - **Code**: `crates/lynx-core/src/transport/mod.rs`
+  - **Test**: `crates/lynx-core/src/transport/tests.rs`
+- **FR-010** `[implemented]` — The system MUST let either end of a connection open bidirectional streams, each beginning with a one-byte tag the opening end writes and the other end receives when accepting it; cap at the number the application gives the streams the peer keeps open at once, besides the one admission uses; and, when more than one stream has something to send, send first the one with the higher priority the application gave it.
+  - **Standard**: [RFC-9000] §4.6 (clause not verified)
+  - **Code**: `crates/lynx-core/src/transport/mod.rs`, `crates/lynx-core/src/transport/stream.rs`
+  - **Test**: `crates/lynx-core/src/transport/tests.rs`
+- **FR-011** `[implemented]` — The system MUST carry whole messages on a stream, each preceded by its length; send in one write all the messages the application gives at once; hand a message to the application only when it has arrived whole, and the end when the peer finishes the stream; refuse, sending nothing, a message larger than the cap the application gives, naming the size and the cap; and end the connection that receives a message larger than that cap.
+  - **Standard**: [NIST-800-53] SI-10 (clause not verified)
+  - **Code**: `crates/lynx-core/src/transport/stream.rs`
+  - **Test**: `crates/lynx-core/src/transport/tests.rs`
+- **FR-012** `[implemented]` — The system MUST let either end of a connection send and receive unreliable datagrams on it once it is admitted, each delivered whole or not at all; refuse a datagram larger than the connection's current maximum, naming the maximum; tell the application that maximum as it changes; and bound what it holds of datagrams received and not yet taken.
+  - **Standard**: [RFC-9221] §5 (clause not verified)
+  - **Code**: `crates/lynx-core/src/transport/mod.rs`, `crates/lynx-core/src/transport/endpoint.rs`
+  - **Test**: `crates/lynx-core/src/transport/tests.rs`
+- **FR-013** `[implemented]` — The system MUST cap the endpoint's connections at the number the application gives, counting the open ones and the ones opening; refuse the one over the cap before the handshake, telling the application of each refused dial once; give up an opening — handshake and admission — that does not end within the deadline the application gives; and bound what it holds of connections still on their way in.
+  - **Standard**: [NIST-800-53] SC-5 · [RFC-9000] §8.1 (clause not verified)
+  - **Code**: `crates/lynx-core/src/transport/mod.rs`, `crates/lynx-core/src/transport/endpoint.rs`
+  - **Test**: `crates/lynx-core/src/transport/tests.rs`
+- **FR-014** `[implemented]` — The system MUST end a connection on which nothing arrives for the idle time the application gives; let the application close a connection with a code; and say how every connection ended — by silence, by a close with its code and the side that closed, by a revocation, or by a failure.
+  - **Standard**: [RFC-9000] §10.1 (clause not verified)
+  - **Code**: `crates/lynx-core/src/transport/mod.rs`, `crates/lynx-core/src/transport/endpoint.rs`
+  - **Test**: `crates/lynx-core/src/transport/tests.rs`
+- **FR-015** `[field validation]` — The system MUST keep every connection, and each path it uses, alive with signs of life every 5 s — the transport's heartbeat, below the shortest common NAT binding timeout —, so that a connection ends as silent only when its peer is gone or unreachable.
+  - **Standard**: [RFC-9000] §10.1.2 · [RFC-8085] §3.5 (clause not verified)
+  - **Code**: `crates/lynx-core/src/transport/endpoint.rs`
+  - **Test**: no test
+- **FR-018** `[implemented]` — The system MUST draw every random value of the TLS handshake — its random fields, the key shares and the hybrid's encapsulation — from the randomness interface (`specs/001-keys-and-identity`); the transport's own random values come from its generator (AD-06); and issue no address-validation token and send no Retry.
+  - **Standard**: [RFC-8446] §4.1.2 · [RFC-9000] §8.1 (clause not verified)
+  - **Code**: `crates/lynx-core/src/tls/mod.rs`, `crates/lynx-core/src/transport/endpoint.rs`
+  - **Test**: `crates/lynx-core/src/tls/tests.rs`, `crates/lynx-core/src/transport/tests.rs`
+- **FR-020** `[implemented]` — The system MUST show the application only the endpoint, its connections, streams, datagrams, options, events and errors — no type of the transport, of the QUIC library, of the TLS library, of the table or of a network socket, no packet, token, record or route.
+  - **Standard**: —
+  - **Code**: `crates/lynx-core/src/transport/mod.rs`, `tests/contracts/wrapped-libraries.sh`
+  - **Test**: `tests/contracts/wrapped-libraries.sh`
+- **FR-021** `[implemented]` — The system MUST publish the endpoint's events as a subscription — a connection opened, a connection ended and how, a peer's group changed, a dial refused over the cap, a peer refused at admission —, delivering each one when it happens.
+  - **Standard**: —
+  - **Code**: `crates/lynx-core/src/transport/mod.rs`, `crates/lynx-core/src/transport/endpoint.rs`
+  - **Test**: `crates/lynx-core/src/transport/tests.rs`
+- **FR-024** `[implemented]` — The system MUST report every failure of this domain as a typed error of its module that says the operation — bind, dial, look up, accept, handshake, admit, send, receive —, the address or the peer, the cause, and the limit involved.
+  - **Standard**: [NIST-800-53] SI-11 (clause not verified)
+  - **Code**: `crates/lynx-core/src/transport/error.rs`, `crates/lynx-core/src/transport/admit.rs`
+  - **Test**: `crates/lynx-core/src/transport/tests.rs`
+- **FR-025** `[implemented]` — The system MUST, when the instance enables the public table — the default —, publish the node's own IP addresses and ports in the Mainline distributed table, in a record its identity key signs, renewing it while the endpoint runs and whenever its addresses change; look up there the addresses of a peer dialed by key alone; and ignore a record whose signature does not verify, that another key signed, or that is older than one already seen. What a lookup finds is a hint: the handshake still proves the key.
+  - **Standard**: [BEP-0005] · [BEP-0044] · [LIT-PKARR] (clause not verified)
+  - **Code**: `crates/lynx-core/src/transport/table.rs`, `crates/lynx-core/src/transport/endpoint.rs`
+  - **Test**: `crates/lynx-core/src/transport/tests.rs`
+- **FR-026** `[implemented]` — The system MUST publish, in its record, its IP addresses and ports and nothing else — no chain, group, peer or name —; and publish nothing and look up nothing when the instance disables the table.
+  - **Standard**: —
+  - **Code**: `crates/lynx-core/src/transport/table.rs`
+  - **Test**: `crates/lynx-core/src/transport/tests.rs`
+- **FR-027** `[field validation]` — The system MUST, when the instance enables it — the default —, ask the local router to map the endpoint's port, by the port-mapping protocols routers speak, and offer the mapped address and port as one of the node's own; and ask nothing when the instance disables it.
+  - **Standard**: [RFC-6887] (clause not verified)
+  - **Code**: `crates/lynx-core/src/transport/endpoint.rs`
+  - **Test**: no test
+
+### Key Entities
+
+- **Endpoint**: one UDP port and one identity, from which a node dials and accepts.
+- **Locator**: the IP address and port a peer is reached at — always both; distinct from the peer's
+  fd00::/8 address, which names it (`specs/001-keys-and-identity`).
+- **Record**: a node's locators, signed by its key, published in the public table.
+- **Connection**: a proven and admitted peer, an agreed version, streams and datagrams, until it ends.
+- **Credentials**: the identity key and the chain whose leaf carries its public key.
+- **Proven peer**: chain, key, identifier, address and group.
+- **Stream**: a tagged, prioritized, bidirectional carrier of whole messages.
+- **Datagram**: an unreliable packet, delivered whole or not at all.
+
+## Success Criteria *(mandatory)*
+
+### Measurable Outcomes
+
+- **SC-001**: Two endpoints on loopback open a connection, proven and admitted, in under 100 ms on a
+  small host.
+- **SC-002**: A node known only by its key, on a table run on loopback, is dialed and connected within
+  30 s of being published.
+- **SC-003**: A connection over the cap, a chain that fits no group, a message over the cap and a
+  silent peer are each handled as this specification says in 100% of the tests.
+
+## Accepted Deviations
+
+### AD-01 — sntrup761 from an implementation without a public audit
+
+- **Standard**: [NTRU-PRIME] (clause not verified)
+- **What the standard asks**: nothing about audits; constitution Principle IV asks for an audited implementation first
+- **What the system does**: computes the post-quantum half of the key exchange with a Rust sntrup761 implementation that states it has had no security audit and makes no constant-time guarantee (FR-002)
+- **Concept**: the post-quantum half is kept even unaudited, because the classical half alone falls to a quantum computer
+- **Reason**: no audited implementation of sntrup761 is available to the workspace; the maintainer chose to keep the hybrid as it is for the first version
+- **Goal**: sessions that stay secret against a future quantum computer
+- **How it reaches the goal**: the session secret depends on both halves, so breaking it takes breaking sntrup761 and X25519
+- **Safeguard**: X25519 still protects the session if the sntrup761 implementation fails; the implementation is pinned to one reviewed version and tested against the published known answers; it lives in one module, and the migration path is an audited post-quantum backend, at the maintainer's decision
+
+### AD-02 — The hybrid combiner and X25519 written in lynx
+
+- **Standard**: [SNTRUP-SSH] · [RFC-7748] §6.1 (clause not verified)
+- **What the standard asks**: the hybrid model combines both secrets; X25519 refuses an all-zero shared secret
+- **What the system does**: implements the hybrid group in lynx's own code — the two shares concatenated, the secret the sntrup761 secret followed by the X25519 one, X25519 on an audited curve implementation's Montgomery ladder — rather than through an audited library's group (FR-002)
+- **Concept**: a small, reviewed piece of glue between two primitives, instead of an unavailable audited hybrid
+- **Reason**: no audited library offers the sntrup761 + X25519 group
+- **Goal**: the hybrid key exchange in TLS 1.3, under a group number only lynx nodes speak — configurable, private-use by default, since no number is registered for this hybrid
+- **How it reaches the goal**: the concatenated secret feeds TLS 1.3's key schedule, which hashes it with the transcript
+- **Safeguard**: the code is short and tested with the RFC 7748 vectors, small-order keys are refused, and the migration path is an audited hybrid group, at the maintainer's decision
+
+### AD-03 — A peer-to-peer transport and QUIC stack without a public audit
+
+- **Standard**: [RFC-9000] · [RFC-9001] · [LIT-IROH] (clause not verified)
+- **What the standard asks**: nothing about audits; constitution Principle IV asks for an audited implementation first
+- **What the system does**: runs every connection on iroh and its QUIC implementation, neither of which has a public security audit, at a major version whose wire protocol is stable (FR-001)
+- **Concept**: a maintained transport that already finds paths through NAT and between networks replaces a hand-written one, and is bounded and wrapped
+- **Reason**: the maintainer chose iroh as the transport; no audited peer-to-peer transport or QUIC stack exists for the workspace's language
+- **Goal**: direct connections between nodes wherever they are, found by key, with streams, datagrams and path migration
+- **How it reaches the goal**: the transport's TLS is the audited one, given lynx's own profile; lynx admits every peer itself, right after the handshake, and bounds what a peer can make the endpoint hold (FR-004, FR-013)
+- **Safeguard**: the transport is wrapped in one module and named nowhere else; no type of it reaches the application; advisories are tracked and the version raised; the migration path is an audited transport when one exists
+
+### AD-05 — The transport carried with two patches of lynx's own
+
+- **Standard**: [RFC-9001] §5.2 · [RFC-8446] §2.2 (clause not verified)
+- **What the standard asks**: QUIC protects its Initial packets with AES-128-GCM, a cipher apart from the suites TLS negotiates; TLS 1.3 lets a server issue tickets and accept early data, which constitution Principle VI forbids lynx; constitution Principle XI takes every dependency from its crates.io release
+- **What the system does**: builds the transport from its crates.io release with two patches under `patches/`: one takes the Initial packets' cipher apart from the suites, so ChaCha20-Poly1305 can be the only one; the other lets an endpoint issue, keep and accept no ticket and no early data, on both ends (FR-002, FR-006)
+- **Concept**: the release, verified by its checksum, plus two small changes lynx reviews and keeps in the open
+- **Reason**: the transport's release takes the Initial cipher only from the negotiable suites, and always issues tickets and accepts early data when it accepts a connection
+- **Goal**: ChaCha20-Poly1305 alone on every connection, and a full handshake every time
+- **How it reaches the goal**: the patches are applied to the release's sources before every build, and the build refuses a source whose checksum differs or a patch that does not apply
+- **Safeguard**: each patch is a few dozen lines; lynx's own tests show both effects on every run — a connection whose only suite is ChaCha20-Poly1305, and no second connection able to resume —; the migration path is the transport carrying equivalent changes, after which the patches are dropped
+
+### AD-06 — The transport's own random values and keys
+
+- **Standard**: [RFC-9000] §10.3 (clause not verified)
+- **What the standard asks**: stateless reset tokens and connection IDs unpredictable to an outsider; constitution Principle III draws every random byte through lynx's randomness interface and keeps to its list of primitives
+- **What the system does**: lets the transport draw its connection IDs, path challenges and reset and token keys from its own generator, seeded by the operating system, and build them with its own primitives (FR-018)
+- **Concept**: values internal to QUIC stay with the stack that uses them
+- **Reason**: the transport offers no way to supply its generator or its key constructions
+- **Goal**: QUIC's own secrets unpredictable to an outsider
+- **How it reaches the goal**: the transport's generator is seeded by the operating system's
+- **Safeguard**: none of these values protects application data, which the TLS keys — drawn through the interface — protect; the migration path is a transport that takes its generator from the application
+
+## Assumptions
+
+- The application gives credentials made externally, and the lists of `specs/003-membership`.
+- Until relays come, a connection needs one end reachable: a public address, a port the router
+  mapped, or the same local network.
+
+## Related Documentation
+
+- [`docs/tls.md`](../../docs/tls.md) — the TLS profile and the hybrid key exchange
+- [`docs/transport.md`](../../docs/transport.md) — the endpoint, admission, connections, streams, datagrams, the public table and keep-alive

@@ -21,9 +21,9 @@ address. It does nothing else.
 - **Configuration is typed.** lynx defines its configuration as structures and receives them filled
   in. It offers a parser from TOML into those structures, as the suggested format for configuration
   kept in files; an application is free to build the structures any other way.
-- **lynx generates no certificate and no key pair for an identity.** It validates a presented chain
-  against a root, under the profile it predefines. Roots, anchors, leaves and the keys under them are
-  made **externally** (Principle V).
+- **lynx generates no key pair and signs no link for an identity.** It validates a presented chain
+  of keys against an authority, under the format it predefines. Roots, anchors, leaves, their keys and
+  the links that sign them are made **externally** (Principle V).
 - An application built on lynx — `lynx-vpn` in this repository among them — may read files, keep
   state and offer tooling; those are its own, and never reach into the library.
 
@@ -47,11 +47,11 @@ The list is closed:
 
 | For what | Primitive | Reference |
 |---|---|---|
-| Authenticated cipher on every connection | ChaCha20-Poly1305, the only TLS 1.3 suite accepted | [RFC-8439] · [RFC-8446] · [DJB-CHACHA] · [DJB-POLY1305] |
-| Key exchange on every connection | sntrup761 + X25519, hybrid — post-quantum and classical together | [NTRU-PRIME] · [SNTRUP-SSH] · [DJB-CURVE25519] · [RFC-7748] |
-| Signatures, certificates and signed list entries | Ed25519 | [DJB-ED25519] · [RFC-8032] |
+| Authenticated cipher on every connection | ChaCha20-Poly1305, the only TLS 1.3 suite | [RFC-8439] · [RFC-8446] · [DJB-CHACHA] · [DJB-POLY1305] |
+| Key exchange on every connection | sntrup761 + X25519, hybrid — post-quantum and classical together, the only group accepted | [NTRU-PRIME] · [SNTRUP-SSH] · [DJB-CURVE25519] · [RFC-7748] |
+| Node keys, signatures and the links of a chain | Ed25519 | [DJB-ED25519] · [RFC-8032] |
 | Hashing, key derivation, keyed hashing, identifiers | BLAKE3, whose compression is ChaCha's quarter round | [BLAKE3] |
-| Random bytes | the generator the application supplies through lynx's randomness interface — the operating system's by default | [RFC-4086] |
+| Random bytes | the generator the application supplies through lynx's randomness interface — the operating system's by default — for every draw lynx and its TLS make | [RFC-4086] |
 
 - **Bernstein first.** Where there is a choice, a Bernstein primitive wins over one designed by
   **NIST** or the **NSA**: the public record supports that trust — a generator designed by the NSA
@@ -59,22 +59,26 @@ The list is closed:
   never explained ([LIT-SAFECURVES]). A NIST document is cited for practice, never to choose an
   algorithm.
 - **Always the strongest.** Between two constructions, the stronger wins, even when it costs a
-  dependency or some performance. There is no weaker suite "for compatibility": no AES, no RSA, no
-  NIST curve in a key exchange, no TLS before 1.3.
+  dependency or some performance. There is no weaker suite "for compatibility": no AES beyond the
+  written exceptions below, no RSA, no NIST curve in a key exchange, no TLS before 1.3.
 - **What a protocol fixes is accepted, and only that.** The hash a reused protocol fixes is accepted
-  as part of it: SHA-256 in the key schedule of the TLS 1.3 ChaCha20-Poly1305 suite ([RFC-8446]) and
-  in certificate key identifiers ([RFC-7093]); and QUIC's Initial and Retry packets, protected with
+  as part of it: SHA-256 in the key schedule of the TLS 1.3 ChaCha20-Poly1305 suite ([RFC-8446]);
+  and QUIC's Initial and Retry packets, protected with
   AES-128-GCM under keys derived from public values ([RFC-9001] §5.2, §5.8), which carry only what
   the TLS handshake already sends without secrecy.
 - **Any other exception is written.** A primitive outside the list enters only where an outside
   party demands it and there is no alternative, or by the maintainer's decision; each is an entry in
   the *Accepted Deviations* of the specification that uses it.
+- **The transport's own draws are written too.** The random bytes the transport and its QUIC stack
+  draw for themselves — connection identifiers, tokens, path probes — come from their generator,
+  seeded by the operating system, and not through lynx's randomness interface; that is an Accepted
+  Deviation of the specification that uses the transport.
 - **One cipher on traffic.** Traffic between two peers carries only the end-to-end cipher between
-  them. A hop of the path — a relay — uses its own mutual TLS only to admit whoever arrives and take
-  the request; what passes it afterwards goes through untouched: the hop does not decrypt, check or
-  encrypt it again. The one exception is an outer layer that hides traffic from a proxy that opens
-  TLS, when the network refuses QUIC, written in the specification that adds it.
-- **One place per primitive.** Each primitive lives in one module of `lynx-net`; replacing it is a
+  them. A hop of the path — a relay — authenticates whoever arrives by its key and takes the request;
+  what passes it afterwards goes through untouched: the hop does not decrypt, check or encrypt it
+  again. The one exception is the relay's own outer TLS, which carries already-encrypted packets
+  where the network refuses UDP, written in the specification that adds relays.
+- **One place per primitive.** Each primitive lives in one module of `lynx-core`; replacing it is a
   change to that place ([ETSI-303-645] §5.5-3).
 
 **Why:** the cryptography is what separates a peer's traffic from whoever should not have it. It is
@@ -99,18 +103,20 @@ nobody's scrutiny yet. Saying so, component by component, is the honest substitu
 
 ### V. Independent Authorities, One Key per Purpose
 
-- **Certificates are made externally.** A network's root, the anchors and leaves beneath it and the
-  keys under them are made **externally**, by whatever tool the operator chooses — so that their origin
-  does not depend on lynx's code being right — and kept by the operator. lynx never generates a root,
-  an anchor, a leaf or the key of an identity; it only validates a chain under its predefined profile.
-  This repository's own tooling and tests make them with openssl; an implementor is free to use any
-  tool that produces the profile lynx validates.
-- **The root's key never enters lynx.** lynx holds only the root's certificate, the point every chain
-  it validates ends at. A chain is validated against that root and no other: the operating system's
-  certificate store is never consulted.
-- **Anchors by use.** Below a root, authority is delegated through anchors, each marked with its use
-  and valid only for it; a use accepts only what its anchor issued, and a whitelist group names the
-  authority it trusts and the depth below it ([RFC-5280]).
+- **Chains are made externally.** A network's root, the anchors and leaves beneath it, their keys
+  and the links that sign each key with its parent's are made **externally**, by whatever tool the
+  operator chooses — so that their origin does not depend on lynx's code being right — and kept by
+  the operator. A chain is Ed25519 keys and nothing else, as the transport's identities are: each key
+  signed by the private key above it. lynx never generates a root, an anchor, a leaf or the key of an
+  identity, and never signs a link; it only validates a chain under its predefined format. This
+  repository's own tooling and tests make them with openssl; an implementor is free to use any tool
+  that signs the same bytes.
+- **The root's key never enters lynx.** lynx holds only the root's public key, the point every chain
+  it validates ends at. A chain is validated against the authorities it is given and no other: no
+  trust store of the operating system is ever consulted.
+- **Anchors by use.** Below a root, authority is delegated through anchors, one per use; a use
+  accepts only what its anchor signed, and a whitelist group names the authority it trusts and the
+  depth below it.
 - **One key per purpose.** A key serves one purpose only ([NIST-800-57] §5.2): a node's key proves
   the node and nothing else; the key that signs a list entry signs list entries and nothing else.
 - **Keys in memory are wiped.** Every secret lynx holds is zeroed in memory when it ceases to exist.
@@ -122,24 +128,30 @@ damage of a leak to one purpose.
 
 ### VI. Every Wire Encrypted and Mutually Authenticated
 
-Every connection is **QUIC whose handshake is mutual TLS 1.3**: both ends present an Ed25519 chain,
-and each validates the other's against its root and its whitelist; the suite is ChaCha20-Poly1305
-and the key exchange is sntrup761 + X25519 ([RFC-8446] §4.2.7, §4.3.2). Every use names its
-application protocol, no session is resumed, no early data is sent, and no server name travels in
-the clear.
+Every connection is **QUIC whose handshake is mutual TLS 1.3 with raw public keys** ([RFC-7250]):
+each end proves its Ed25519 key. The only suite is ChaCha20-Poly1305 and the key
+exchange is sntrup761 + X25519 ([RFC-8446] §4.2.7, §4.3.2). Every use names its application protocol
+and its version, no session is resumed, no early data is sent, and no server name travels in the
+clear.
 
-- **Authentication is mutual TLS's, and only its.** Who the other end is, whether it is who it claims
-  to be and what it may do are decided by the identity the handshake proved; no protocol running on
-  top carries an identity, proof or signature of its own about the sender. There is no clear path and
-  no "debug mode" that opens one.
+- **Identity is the handshake's, and only its.** Who the other end is comes from the key the
+  handshake proved, and from nothing else; no protocol running on top carries an identity, proof or
+  signature of its own about the sender. There is no clear path and no "debug mode" that opens one.
+- **Admission comes before the application.** Right after the handshake, before any application
+  data, each end presents its chain of keys to the other on the connection, and each validates
+  the other's against its root and judges it against its whitelist and blacklist. A chain whose leaf
+  key is not the key the handshake proved is refused: the chain grants authority to the proven key,
+  never an identity of its own. A peer that is not admitted is closed before the application learns
+  of it.
 - **Everything is bounded.** A message has a maximum size, the handshake and silence have deadlines,
   the opening of a connection has a deadline, and the number of connections is capped; what exceeds a
   bound ends the connection ([NIST-800-53] SC-5).
 - **Every input is validated before it is read.** A peer's bytes — even an authenticated peer's —
   are decoded with bounds, whole, and refused when they do not form a value of the expected type
   ([ETSI-303-645] §5.13-1B, [NIST-800-53] SI-10).
-- **Every connection states its protocol version** once authenticated, and an unknown version is
-  refused before any message.
+- **Every connection states its protocol version** in the application protocol it names during the
+  handshake ([RFC-7301]), and an unknown version finds no protocol and is refused before any
+  message.
 - **A hop admits, the ends encrypt** (Principle III, *One cipher on traffic*).
 
 **Why:** no network is trusted. Authenticating both ends and bounding everything is what stops a peer
@@ -165,17 +177,23 @@ A direct path between two peers is always preferred. A relay carries traffic onl
 path can be opened, and then carries only the end-to-end cipher (Principle III). Discovery is a hint:
 it can lead to a connection, never stand in for the proof the handshake gives.
 
-**Why:** a direct path is the fastest, the cheapest and the one with the fewest parties in it.
+- **No central server is needed.** A node can be found with no server at all — through a public
+  distributed table its own key signs into — and a relay can be any node with a public address. No
+  server of a third party is ever a default: a relay or a lookup service is used only when the
+  configuration names it.
+
+**Why:** a direct path is the fastest, the cheapest and the one with the fewest parties in it; a
+network that needs one operator's server stops when that server does.
 
 ### IX. An Opaque Library, a Typed Protocol
 
-- **`lynx-net` is the library; applications build on it.** Every third-party crate whose use is
-  complex — the QUIC stack, the TLS stack, the post-quantum and curve implementations, the chain
-  validator — is wrapped inside one module of `lynx-net`, and no public signature exposes it:
-  replacing it is a change inside `lynx-net` alone.
-- **Every message on the wire is a value of a type declared in `lynx-net`**, with its version; no
+- **`lynx-core` is the library; applications build on it.** Every third-party crate whose use is
+  complex — the peer-to-peer transport and its QUIC stack, the TLS stack, the post-quantum and curve
+  implementations, the chain validator — is wrapped inside one module of `lynx-core`, and no public
+  signature exposes it: replacing it is a change inside `lynx-core` alone.
+- **Every message on the wire is a value of a type declared in `lynx-core`**, with its version; no
   message is assembled by hand.
-- **Configuration is a set of types `lynx-net` declares** (Principle I).
+- **Configuration is a set of types `lynx-core` declares** (Principle I).
 
 **Why:** the machinery behind a transfer changes; whoever uses it should not have to change with it.
 One typed protocol in one place keeps two ends from disagreeing on what a byte means.
@@ -198,6 +216,12 @@ number of locked packages has a ceiling, and lowering that number is a security 
 admit a dependency, and only these: performance, reliability and simplicity** — a significant gain,
 justified in writing, over what our own code would do. The same yardstick decides what leaves. No
 dependency comes from a git URL or a registry other than crates.io.
+
+- **A dependency that falls short is patched in the repository, in the open.** Where a crate stops
+  lynx from meeting this constitution, lynx may change it: each change is a patch file under
+  `patches/`, applied to the crates.io release whose checksum the repository records, small and
+  reviewed, written as an Accepted Deviation of the specification that needs it, and dropped once
+  the crate carries an equivalent change. A patch never adds a dependency.
 
 **Why:** hundreds of third-party packages cannot be audited by anyone. Each one fewer is attack
 surface fewer.
@@ -235,7 +259,7 @@ They admit no exception, and every plan is checked against each one.
 2. **No cryptographic implementation without a public audit enters without the maintainer's
    decision** (Principle IV), and none is replaced without asking.
 3. **lynx persists nothing and generates no identity** (Principles I and V): no file written by
-   `lynx-net`, no key pair or certificate made by it.
+   `lynx-core`, no key pair made and no link signed by it.
 4. **Every input from outside has a bound.** Length, message size, connection, handshake and silence
    deadlines, number of connections: none is unbounded.
 5. **No private function calls a public function of the same module.** The public interface is a
@@ -386,4 +410,4 @@ violation passes only when justified in *Complexity Tracking* and accepted by th
 day-to-day working rules — commands, code conventions, the PR process — are in
 [`AGENTS.md`](../../AGENTS.md), which is subordinate to this document.
 
-**Version**: 1.0.0 | **Ratified**: 2026-11-30 | **Last Amended**: 2026-11-30
+**Version**: 2.2.0 | **Ratified**: 2026-11-30 | **Last Amended**: 2026-11-30

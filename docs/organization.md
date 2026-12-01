@@ -12,8 +12,13 @@
 |---|---|
 | `README.md` | The introduction |
 | `AGENTS.md` | The day-to-day rules for people and coding agents, subordinate to the constitution |
-| `LICENSE`, `COPYING.LESSER`, `COPYING` | The terms: LGPL 3.0 or later with a linking exception, and the GPL it builds on |
+| `LICENSE`, `COPYING.LESSER`, `COPYING` | The terms: LGPL 3.0 or later, and the GPL it builds on |
 | `mise.toml` | The repository's tasks |
+| `Cargo.toml`, `Cargo.lock` | The workspace, the crates lynx patches, and every locked package |
+| `crates/lynx-core/` | The library: identity, chains, lists, the TLS profile, the transport, the configuration |
+| `patches/` | The patches lynx applies to crates.io releases, each with the release's checksum |
+| `scripts/patched.sh` | Prepares the patched crates in `.build/patched/` |
+| `scripts/chain.sh` | Makes keys, links and chains with openssl, and the tests' throwaway set |
 | `.gitignore` | What git never tracks: build output, agents' folders, Spec Kit's generated scaffold |
 | `.specify/memory/constitution.md` | The constitution |
 | `.specify/templates/overrides/` | The templates of a specification, a plan, a task list, a checklist and the constitution |

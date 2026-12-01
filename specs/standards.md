@@ -27,7 +27,7 @@
 | `DJB-CHACHA` | D. J. Bernstein — *ChaCha, a variant of Salsa20* | 2008-01-28 | The stream cipher of every connection | free (author) | `literature/PAPER-ChaCha-Bernstein-2008.pdf` |
 | `DJB-POLY1305` | D. J. Bernstein — *The Poly1305-AES message-authentication code* | 2005-03-29 | The one-time authenticator that goes with the cipher | free (author) | `literature/PAPER-Poly1305-Bernstein-2005.pdf` |
 | `DJB-CURVE25519` | D. J. Bernstein — *Curve25519: new Diffie-Hellman speed records* | 2006-02-09 | The classical half of the key exchange | free (author) | `literature/PAPER-Curve25519-Bernstein-2006.pdf` |
-| `DJB-ED25519` | D. J. Bernstein, N. Duif, T. Lange, P. Schwabe, B.-Y. Yang — *High-speed high-security signatures* | 2011-09-26 | The signatures of every certificate and of every signed list entry | free (authors) | `literature/PAPER-Ed25519-Bernstein-2011.pdf` |
+| `DJB-ED25519` | D. J. Bernstein, N. Duif, T. Lange, P. Schwabe, B.-Y. Yang — *High-speed high-security signatures* | 2011-09-26 | Every node key, and the signatures of every certificate | free (authors) | `literature/PAPER-Ed25519-Bernstein-2011.pdf` |
 | `NTRU-PRIME` | D. J. Bernstein et al. — *NTRU Prime: round 3* | 2020-10-07 | The post-quantum sntrup761 encapsulation | free (authors) | `NTRU-Prime-spec-20201007.pdf` |
 | `SNTRUP761` | S. Josefsson — *Streamlined NTRU Prime sntrup761* (draft-josefsson-ntruprime-streamlined-00) | 2023 | The sntrup761 algorithm described as a protocol specification | draft (IETF) | `draft-josefsson-ntruprime-streamlined-00.txt` |
 | `SNTRUP-SSH` | M. Friedl, J. Mojzis, S. Josefsson — *Secure Shell Key Exchange Method Using Hybrid Streamlined NTRU Prime sntrup761 and X25519 with SHA-512* (draft-ietf-sshm-ntruprime-ssh-03) | 2025 | The model of the sntrup761 + X25519 hybrid: the two secrets combined into one | draft (IETF) | `draft-ietf-sshm-ntruprime-ssh-03.txt` |
@@ -43,18 +43,23 @@
 
 ## 🔗 Transport, TLS and QUIC
 
-🛰️ **Every lynx connection is QUIC whose handshake is mutual TLS 1.3**, with one cipher suite, one key-exchange group and one signature scheme. These are the documents that define what crosses the wire.
+🛰️ **Every lynx connection is QUIC whose handshake is mutual TLS 1.3**, with one preferred cipher suite, one key-exchange group and one signature scheme. These are the documents that define what crosses the wire.
 
 | ID | Document | Edition | Governs here | Access | File |
 |---|---|---|---|---|---|
 | `RFC-8446` | RFC 8446 — *The Transport Layer Security (TLS) Protocol Version 1.3* | 2018 | The version, the suite, the key-exchange group and the mutual authentication of every connection | free (IETF) | `RFC-8446.txt` |
 | `RFC-9325` | RFC 9325 (BCP 195) — *Recommendations for Secure Use of TLS and DTLS* | 2022 | The practice of configuring TLS | free (IETF) | `RFC-9325.txt` |
+| `RFC-7250` | RFC 7250 — *Using Raw Public Keys in Transport Layer Security (TLS) and Datagram Transport Layer Security (DTLS)* | 2014 | The handshake in which each end proves its Ed25519 key without a certificate, before its chain is judged | free (IETF) | `RFC-7250.txt` |
 | `RFC-7301` | RFC 7301 — *Transport Layer Security (TLS) Application-Layer Protocol Negotiation Extension* | 2014 | The application protocol every use names, and the refusal of a peer that does not speak it | free (IETF) | `RFC-7301.txt` |
 | `RFC-9000` | RFC 9000 — *QUIC: A UDP-Based Multiplexed and Secure Transport* | 2021 | Streams and their limits, connection IDs, idle timeout, stateless reset, address validation | free (IETF) | `RFC-9000.txt` |
 | `RFC-9001` | RFC 9001 — *Using TLS to Secure QUIC* | 2021 | TLS inside QUIC: what the handshake keys protect, and what keys from public values protect — the Initial and Retry packets —, the cipher exception of the constitution | free (IETF) | `RFC-9001.txt` |
 | `RFC-9221` | RFC 9221 — *An Unreliable Datagram Extension to QUIC* | 2022 | The datagrams that carry tunnelled packets, with no retransmission | free (IETF) | `RFC-9221.txt` |
-| `RFC-9308` | RFC 9308 — *Applicability of the QUIC Transport Protocol* | 2022 | The share of networks that block UDP, and why a connection can also run over TCP | free (IETF) | `RFC-9308.txt` |
+| `RFC-9308` | RFC 9308 — *Applicability of the QUIC Transport Protocol* | 2022 | The share of networks that block UDP, which relays answer | free (IETF) | `RFC-9308.txt` |
 | `RFC-8085` | RFC 8085 (BCP 145) — *UDP Usage Guidelines* | 2017 | Keep-alive pacing for NAT bindings | free (IETF) | `RFC-8085.txt` |
+| `RFC-6887` | RFC 6887 — *Port Control Protocol (PCP)* | 2013 | Asking the local router to map the endpoint's port, so that a node behind it can be dialed | free (IETF) | `RFC-6887.txt` |
+| `BEP-0005` | BitTorrent Enhancement Proposal 5 — *DHT Protocol* | 2008 | The Mainline distributed table a node publishes its addresses in and looks a peer's up | free (online: bittorrent.org) | `BEP-0005.html` |
+| `BEP-0044` | BitTorrent Enhancement Proposal 44 — *Storing arbitrary data in the DHT* | 2014 | The signed, mutable records the table holds under a public key | free (online: bittorrent.org) | `BEP-0044.html` |
+| `LIT-PKARR` | Pkarr — *Public-Key Addressable Resource Records*, project specification | site, read on 2026-11-30 | The record of a node's addresses, signed by its key, published in the table | free (online: pkarr.org) | — |
 
 ---
 
@@ -64,9 +69,6 @@
 
 | ID | Document | Edition | Governs here | Access | File |
 |---|---|---|---|---|---|
-| `RFC-5280` | RFC 5280 — *Internet X.509 Public Key Infrastructure Certificate and CRL Profile* | 2008 | Roots and anchors, basic constraints, key identifiers and extended key usage of the certificates | free (IETF) | `RFC-5280.txt` |
-| `RFC-8410` | RFC 8410 — *Algorithm Identifiers for Ed25519, Ed448, X25519, and X448 for Use in the Internet X.509 PKI* | 2018 | Ed25519 inside a certificate | free (IETF) | `RFC-8410.txt` |
-| `RFC-7093` | RFC 7093 — *Additional Methods for Generating Key Identifiers Values* | 2013 | The key identifier every certificate writes — the leftmost 160 bits of the SHA-256 of the public key | free (IETF) | `RFC-7093.txt` |
 | `RFC-5958` | RFC 5958 — *Asymmetric Key Packages* | 2010 | A root's private key in its file: the PKCS #8 structure openssl writes | free (IETF) | `RFC-5958.txt` |
 | `RFC-7468` | RFC 7468 — *Textual Encodings of PKIX, PKCS, and CMS Structures* | 2015 | The PEM of a root's file and of an installed certificate | free (IETF) | `RFC-7468.txt` |
 | `RFC-9562` | RFC 9562 — *Universally Unique IDentifiers (UUIDs)* | 2024 | The version 8 UUID a public key gives, and the `urn:uuid:` form a certificate names it with | free (IETF) | `RFC-9562.txt` |
@@ -105,4 +107,4 @@
 | ID | Document | Edition | Governs here | Access | File |
 |---|---|---|---|---|---|
 | `LIT-YGGDRASIL` | Yggdrasil Network — project documentation and whitepaper: addresses derived from keys, the TUN interface | site, read on 2026-11-29 | The idea of an IPv6 address that names a key, and of a tunnel that carries it | free (online: yggdrasil-network.github.io) | — |
-| `LIT-IROH` | n0 — *iroh*, project documentation: dialing by key, direct connections first, relays as fallback | 1.0, 2026 | The idea of dialing a peer by its key and preferring the direct path | free (online: docs.iroh.computer) | — |
+| `LIT-IROH` | n0 — *iroh*, project documentation: dialing by key, direct connections first, relays as fallback | 1.0, 2026 | The transport every connection runs on: dialing by key, the direct path first, paths found through NAT, relays as the fallback | free (online: docs.iroh.computer) | — |
