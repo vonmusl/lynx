@@ -279,7 +279,9 @@ async fn dial_with(iroh: &iroh::Endpoint, shared: &Arc<Shared>, key: PublicKey, 
 
 /// Keeps the configured `peer` linked (spec 007, FR-001): while no link with it exists, dials it under
 /// the lookup's protocol and hands the link to the node; once the link ends, or a dial fails — the reason
-/// told to the node —, waits a back-off, 1 s doubling up to 60 s after failures, before trying again.
+/// told to the node —, waits a back-off before trying again: 1 s, doubling up to 60 s while links fail
+/// or end at once — the peer full, or keeping the link it dialed —, and back to 1 s after a link that
+/// lasted.
 #[cfg(feature = "lookup")]
 async fn keep_linked(iroh: iroh::Endpoint, shared: Arc<Shared>, peer: crate::config::LookupPeer, timing: crate::lookup::Timing) {
     let (Some(lookup), Some(admission)) = (shared.lookup.clone(), shared.links.clone()) else {
@@ -293,22 +295,21 @@ async fn keep_linked(iroh: iroh::Endpoint, shared: Arc<Shared>, peer: crate::con
                 return;
             }
         }
+        let began = std::time::Instant::now();
         match dial_with(&iroh, &shared, peer.key, &peer.locators, &admission, crate::config::LINK_MESSAGE).await {
             Ok(connection) => {
-                backoff = timing.first_backoff;
                 lookup.unlinked(peer.key, None).await;
                 lookup.linked(connection.clone(), true).await;
                 connection.closed().await;
             }
             Err(Error::Closed) => return,
-            Err(error) => {
-                lookup.unlinked(peer.key, Some(error.to_string())).await;
-                tokio::time::sleep(backoff).await;
-                backoff = (backoff * 2).min(timing.last_backoff);
-                continue;
-            }
+            Err(error) => lookup.unlinked(peer.key, Some(error.to_string())).await,
+        }
+        if began.elapsed() >= timing.last_backoff {
+            backoff = timing.first_backoff;
         }
         tokio::time::sleep(backoff).await;
+        backoff = (backoff * 2).min(timing.last_backoff);
     }
 }
 
