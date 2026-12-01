@@ -50,7 +50,7 @@ The list is closed:
 | Authenticated cipher on every connection | ChaCha20-Poly1305, the only TLS 1.3 suite | [RFC-8439] · [RFC-8446] · [DJB-CHACHA] · [DJB-POLY1305] |
 | Key exchange on every connection | sntrup761 + X25519, hybrid — post-quantum and classical together, the only group accepted | [NTRU-PRIME] · [SNTRUP-SSH] · [DJB-CURVE25519] · [RFC-7748] |
 | Node keys, signatures and the links of a chain | Ed25519 | [DJB-ED25519] · [RFC-8032] |
-| Hashing, key derivation, keyed hashing, identifiers | BLAKE3, whose compression is ChaCha's quarter round | [BLAKE3] |
+| Hashing, key derivation, keyed hashing | BLAKE3, whose compression is ChaCha's quarter round | [BLAKE3] |
 | Random bytes | the generator the application supplies through lynx's randomness interface — the operating system's by default — for every draw lynx and its TLS make | [RFC-4086] |
 
 - **Bernstein first.** Where there is a choice, a Bernstein primitive wins over one designed by
@@ -159,17 +159,27 @@ from exhausting another or posing as it.
 
 ### VII. The Address Is the Key
 
-A node's identity is its public key. Its **identifier** is 120 bits derived from that key with
-BLAKE3; its **IPv6 address** is the Unique Local prefix `fd00::/8` followed by those 120 bits
-([RFC-4193]); its **UUID** is a version 8 UUID carrying the same 120 bits ([RFC-9562]). The three
-forms convert into one another without loss ([LIT-YGGDRASIL]).
+A node's identity is its public key, and its names carry the key's own leading bits, as Yggdrasil's
+addresses do ([LIT-YGGDRASIL]). Its **identifier** is 120 bits taken from the key: a zero bit, the
+count of the key's leading zero bits in seven bits, then the 112 bits that follow its first one bit,
+inverted. Its **IPv6 address** is a prefix octet — `fd`, the Unique Local range ([RFC-4193]), unless
+the configuration names another — followed by the identifier; its **subnet** is the /64 that the same
+octet opens with the next bit set, followed by the count and the next 48 bits; its **UUID** is a
+version 8 UUID carrying the identifier's bits ([RFC-9562]). The identifier, the address and the UUID
+convert into one another without loss, and each gives back the key's leading bits — a partial key —
+that only the whole key completes.
 
 - An address is a name, never a proof: it is checked against the key the handshake proved, on every
   connection, and every tunnelled packet's source address must be its sender's proven address.
-- A peer is dialed by its identifier, as by its address ([LIT-IROH]).
+- An address leads to a key, and never stands for it: the rest of the key comes from the peers a node
+  knows or from a lookup, and a key found is taken only when it gives back the same address.
+- A key whose first 128 bits are all zero names no node, and is refused wherever a key enters.
+- A peer is dialed by its key ([LIT-IROH]).
 
-**Why:** when the address is derived from the key, no registry assigns addresses and nobody can take
-another's address without its key.
+**Why:** when the address is derived from the key, no registry assigns addresses, and taking
+another's address takes a key that matches it in every bit the address carries — about 2^113 key
+generations at the least. Carrying the key's own bits, rather than a hash of them, lets a network find
+a key from an address alone, by a lookup among its nodes, as Yggdrasil does.
 
 ### VIII. P2P First
 
@@ -410,4 +420,4 @@ violation passes only when justified in *Complexity Tracking* and accepted by th
 day-to-day working rules — commands, code conventions, the PR process — are in
 [`AGENTS.md`](../../AGENTS.md), which is subordinate to this document.
 
-**Version**: 2.2.0 | **Ratified**: 2026-11-30 | **Last Amended**: 2026-11-30
+**Version**: 3.0.0 | **Ratified**: 2026-11-30 | **Last Amended**: 2026-12-01
