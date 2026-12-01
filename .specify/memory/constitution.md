@@ -28,11 +28,18 @@ and finds a node from its address by a lookup among the nodes it is linked to. I
   lookups, their answers and what builds the tree they follow, inspired by Yggdrasil
   ([LIT-YGGDRASIL]). A packet between two nodes always travels on a connection between them, direct
   or through a relay; no node forwards another's traffic.
+- **Mechanisms in the library, policies plugged in.** `lynx-core` is a meta-protocol, not a closed
+  program: it holds the mechanisms — proving a key, checking a chain's links, carrying bytes, finding
+  a node — and takes each policy as an interface the application implements, or as a default lynx
+  ships. Whom to admit is the first such policy: the whitelist and the blacklist are its default
+  implementation, never the only one.
 - An application built on lynx — `lynx-vpn` in this repository among them — may read files, keep
-  state and offer tooling; those are its own, and never reach into the library.
+  state and offer tooling; those are its own, and never reach into the library. `lynx-vpn` is one
+  composition of `lynx-core`'s mechanisms and defaults, not the shape every application must take.
 
 **Why:** a transfer layer that also stores, configures and issues grows three more attack surfaces
-and forces one answer on every application. Each application knows best how to keep its secrets.
+and forces one answer on every application. Each application knows best how to keep its secrets, and
+whom to trust.
 
 ### II. Fail Closed
 
@@ -119,8 +126,9 @@ nobody's scrutiny yet. Saying so, component by component, is the honest substitu
   it validates ends at. A chain is validated against the authorities it is given and no other: no
   trust store of the operating system is ever consulted.
 - **Anchors by use.** Below a root, authority is delegated through anchors, one per use; a use
-  accepts only what its anchor signed, and a whitelist group names the authority it trusts and the
-  depth below it.
+  accepts only what its anchor signed. Which authorities a node trusts, and how deep below them, is
+  its admission policy's to say (Principle VI): by default, a whitelist group names the authority it
+  trusts and the depth below it.
 - **One key per purpose.** A key serves one purpose only ([NIST-800-57] §5.2): a node's key proves
   the node and nothing else; the key that signs a list entry signs list entries and nothing else.
 - **Keys in memory are wiped.** Every secret lynx holds is zeroed in memory when it ceases to exist.
@@ -145,11 +153,12 @@ clear.
   of locators, a root's announcement of itself — is data about that node, checked against its key; it
   never tells a receiver who handed it on.
 - **Admission comes before the application.** Right after the handshake, before any application
-  data, each end presents its chain of keys to the other on the connection, and each validates
-  the other's against its root and judges it against its whitelist and blacklist. A chain whose leaf
-  key is not the key the handshake proved is refused: the chain grants authority to the proven key,
-  never an identity of its own. A peer that is not admitted is closed before the application learns
-  of it.
+  data, each end presents its chain of keys to the other on the connection. Each checks that every
+  link of the other's verifies and that its leaf is the key the handshake proved — a chain grants
+  authority to the proven key, never an identity of its own —, then hands the proven key and the chain
+  to the admission policy the application plugs in, which admits the peer into a group or refuses it,
+  and may revoke it later. The whitelist and the blacklist are the default policy; with no policy, no
+  peer is admitted. A peer that is not admitted is closed before the application learns of it.
 - **Everything is bounded.** A message has a maximum size, the handshake and silence have deadlines,
   the opening of a connection has a deadline, and the number of connections is capped; what exceeds a
   bound ends the connection ([NIST-800-53] SC-5).
@@ -428,4 +437,4 @@ violation passes only when justified in *Complexity Tracking* and accepted by th
 day-to-day working rules — commands, code conventions, the PR process — are in
 [`AGENTS.md`](../../AGENTS.md), which is subordinate to this document.
 
-**Version**: 3.1.0 | **Ratified**: 2026-11-30 | **Last Amended**: 2026-12-01
+**Version**: 4.0.0 | **Ratified**: 2026-11-30 | **Last Amended**: 2026-12-01
