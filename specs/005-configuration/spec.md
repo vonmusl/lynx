@@ -72,7 +72,7 @@ in code.
 
 ### Functional Requirements
 
-- **FR-001** `[implemented]` — The system MUST declare its configuration as typed structures — the endpoint's options (listen address, application protocol, versions, limits, deadlines, key-exchange group number, whether to publish in and look up the public table, whether to ask the router for a port mapping, the prefix octet of addresses), the credentials (the identity key and its chain), the whitelist and the blacklist — that an application can build in code and hand to lynx.
+- **FR-001** `[pending]` — The system MUST declare its configuration as typed structures — the endpoint's options (listen address, application protocol, versions, limits, deadlines, key-exchange group number, whether to publish in and look up the public table, whether to ask the router for a port mapping, the prefix octet of addresses), the lookup's options (whether the node takes part in the lookup among nodes, the peers it links to — each a key, with the locators to dial it at when known —, the cap of its links, the deadline of a lookup), the credentials (the identity key and its chain), the whitelist and the blacklist — that an application can build in code and hand to lynx.
   - **Standard**: —
   - **Code**: `crates/lynx-core/src/config/mod.rs`
   - **Test**: `crates/lynx-core/src/config/tests.rs`
@@ -80,7 +80,7 @@ in code.
   - **Standard**: [ETSI-303-645] §5.13-1 · [NIST-800-53] SI-10 (clause not verified)
   - **Code**: `crates/lynx-core/src/config/mod.rs`, `crates/lynx-core/src/config/toml.rs`
   - **Test**: `crates/lynx-core/src/config/tests.rs`
-- **FR-003** `[implemented]` — The system MUST give every option a good, recommended default wherever one exists — limits, deadlines, intervals, versions, the application protocol, the key-exchange group number, the public table and the port mapping both on, the prefix octet `fd` —, documented with the option and overridable by the application; and require only what has no safe default: the identity key, its chain and the whitelist.
+- **FR-003** `[pending]` — The system MUST give every option a good, recommended default wherever one exists — limits, deadlines, intervals, versions, the application protocol, the key-exchange group number, the public table and the port mapping both on, the prefix octet `fd`, the lookup on with no peer named, at most 32 links and a 5 s deadline —, documented with the option and overridable by the application; and require only what has no safe default: the identity key, its chain and the whitelist.
   - **Standard**: —
   - **Code**: `crates/lynx-core/src/config/mod.rs`
   - **Test**: `crates/lynx-core/src/config/tests.rs`
@@ -100,7 +100,7 @@ in code.
 ### Key Entities
 
 - **Configuration**: the endpoint's options, the credentials, the whitelist and the blacklist.
-- **Options**: the endpoint's address, protocol, versions, limits, deadlines and intervals, and the prefix octet of addresses.
+- **Options**: the endpoint's address, protocol, versions, limits, deadlines and intervals, the prefix octet of addresses, and the lookup's peers, cap of links and deadline.
 
 ## Success Criteria *(mandatory)*
 

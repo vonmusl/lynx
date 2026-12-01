@@ -104,8 +104,9 @@
 
 ## 🐾 Inspiration
 
-🌍 **lynx is inspired by Yggdrasil.** It is cited for design, not compliance: where an idea is taken from it, the specification says so and cites it.
+🌍 **lynx is inspired by Yggdrasil**, and by ironwood, the routing library under it. Both are cited for design, not compliance: where an idea is taken from them, the specification says so and cites it.
 
 | ID | Document | Edition | Governs here | Access | File |
 |---|---|---|---|---|---|
 | `LIT-YGGDRASIL` | Yggdrasil Network — project documentation and whitepaper: addresses derived from keys, the TUN interface | site, read on 2026-11-29 | The idea of an IPv6 address that carries a key's own leading bits, found back to the whole key by a lookup among nodes, and of a tunnel that carries it | free (online: yggdrasil-network.github.io) | — |
+| `LIT-IRONWOOD` | ironwood — the routing library under Yggdrasil: `network/router.go`, `network/bloomfilter.go`, `network/pathfinder.go` (MPL-2.0; read for the design, not copied) | commit `0712ecc`, 2026-10-23 | The lookup among nodes: a tree rooted at the lowest key, a filter per link of what lies behind it, and a lookup that follows only the links whose filter holds what it seeks | free (online: github.com/Arceliar/ironwood) | — |

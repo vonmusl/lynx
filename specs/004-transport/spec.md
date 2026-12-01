@@ -20,8 +20,9 @@ streams, messages and datagrams; limits and deadlines; keep-alive; the randomnes
 how a connection ends; what the application sees of a connection.
 
 **Out of scope**: validating a chain (`specs/002-chains`); the lists a peer is judged by
-(`specs/003-membership`); the options' form (`specs/005-configuration`); relays and the NAT
-traversal they coordinate, a later feature; forwarding through other nodes, a later domain.
+(`specs/003-membership`); the options' form (`specs/005-configuration`); finding a node's key from
+its address (`specs/007-lookup`); relays and the NAT traversal they coordinate, a later feature;
+forwarding traffic through other nodes, which lynx never does.
 
 ## Normative References
 
