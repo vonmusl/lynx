@@ -189,10 +189,10 @@ timeout and see the connection end as silent.
   - **Standard**: [RFC-8446] §6.2 (clause not verified)
   - **Code**: `crates/lynx-core/src/transport/endpoint.rs`, `crates/lynx-core/src/transport/admit.rs`
   - **Test**: `crates/lynx-core/src/transport/tests.rs`
-- **FR-009** `[implemented]` — The system MUST give, of every connection, the peer the handshake proved and admission accepted — the chain it presented, its public key, its identifier and address, and the group it was admitted into —, the IP address and port it is reached at now, and nothing more about who it is.
+- **FR-009** `[pending]` — The system MUST give, of every connection, the peer the handshake proved and admission accepted — the chain it presented, its public key, its identifier, its address and subnet under the endpoint's prefix (`specs/001-keys-and-identity`), and the group it was admitted into —, the IP address and port it is reached at now, and nothing more about who it is.
   - **Standard**: —
-  - **Code**: `crates/lynx-core/src/transport/mod.rs`
-  - **Test**: `crates/lynx-core/src/transport/tests.rs`
+  - **Code**: —
+  - **Test**: —
 - **FR-010** `[implemented]` — The system MUST let either end of a connection open bidirectional streams, each beginning with a one-byte tag the opening end writes and the other end receives when accepting it; cap at the number the application gives the streams the peer keeps open at once, besides the one admission uses; and, when more than one stream has something to send, send first the one with the higher priority the application gave it.
   - **Standard**: [RFC-9000] §4.6 (clause not verified)
   - **Code**: `crates/lynx-core/src/transport/mod.rs`, `crates/lynx-core/src/transport/stream.rs`

@@ -66,24 +66,25 @@
 
 ## 🪪 Certificates and identifiers
 
-📜 **Identity is an Ed25519 key, proven by a chain of certificates**, and named by an identifier derived from that key — as a UUID and as an IPv6 address.
+📜 **Identity is an Ed25519 key, proven by a chain of keys**, and named by the key's own leading bits — as an identifier, a UUID and an IPv6 address.
 
 | ID | Document | Edition | Governs here | Access | File |
 |---|---|---|---|---|---|
 | `RFC-5958` | RFC 5958 — *Asymmetric Key Packages* | 2010 | A root's private key in its file: the PKCS #8 structure openssl writes | free (IETF) | `RFC-5958.txt` |
-| `RFC-7468` | RFC 7468 — *Textual Encodings of PKIX, PKCS, and CMS Structures* | 2015 | The PEM of a root's file and of an installed certificate | free (IETF) | `RFC-7468.txt` |
-| `RFC-9562` | RFC 9562 — *Universally Unique IDentifiers (UUIDs)* | 2024 | The version 8 UUID a public key gives, and the `urn:uuid:` form a certificate names it with | free (IETF) | `RFC-9562.txt` |
+| `RFC-7468` | RFC 7468 — *Textual Encodings of PKIX, PKCS, and CMS Structures* | 2015 | The PEM text of an identity's private key | free (IETF) | `RFC-7468.txt` |
+| `RFC-9562` | RFC 9562 — *Universally Unique IDentifiers (UUIDs)* | 2024 | The version 8 UUID a public key gives, and its `urn:uuid:` form | free (IETF) | `RFC-9562.txt` |
+| `LIT-YGGDRASIL-ADDRESS` | yggdrasil-go — `src/address/address.go`: `AddrForKey`, `SubnetForKey`, `GetKey` (LGPLv3; read, not copied) | commit `2c7f050`, 2026-10-24 | The derivation of a node's identifier, address, subnet and partial key from its key: the count of leading bits, the bits after the first one, inverted | free (online: github.com/yggdrasil-network/yggdrasil-go) | — |
 
 ---
 
 ## 🌐 IPv6 addressing
 
-🧭 **A node's address is its identifier**: the Unique Local range, followed by the bits derived from its key.
+🧭 **A node's address is its identifier under a prefix octet**: the Unique Local range by default, followed by the key's own leading bits.
 
 | ID | Document | Edition | Governs here | Access | File |
 |---|---|---|---|---|---|
-| `RFC-4193` | RFC 4193 — *Unique Local IPv6 Unicast Addresses* | 2005 | The fd00::/8 range a node's address lives in | free (IETF) | `RFC-4193.txt` |
-| `RFC-4291` | RFC 4291 — *IP Version 6 Addressing Architecture* | 2006 | The text form and the structure of an IPv6 address | free (IETF) | `RFC-4291.txt` |
+| `RFC-4193` | RFC 4193 — *Unique Local IPv6 Unicast Addresses* | 2005 | The fd00::/8 range a node's address and subnet live in by default | free (IETF) | `RFC-4193.txt` |
+| `RFC-4291` | RFC 4291 — *IP Version 6 Addressing Architecture* | 2006 | The text form and the structure of an IPv6 address, and the ranges already assigned a meaning that a configured prefix may not take | free (IETF) | `RFC-4291.txt` |
 | `RFC-8200` | RFC 8200 — *Internet Protocol, Version 6 (IPv6) Specification* | 2017 | The packet the tunnel carries: its header, source and destination, and the minimum link MTU | free (IETF) | `RFC-8200.txt` |
 
 ---
@@ -107,4 +108,4 @@
 
 | ID | Document | Edition | Governs here | Access | File |
 |---|---|---|---|---|---|
-| `LIT-YGGDRASIL` | Yggdrasil Network — project documentation and whitepaper: addresses derived from keys, the TUN interface | site, read on 2026-11-29 | The idea of an IPv6 address that names a key, and of a tunnel that carries it | free (online: yggdrasil-network.github.io) | — |
+| `LIT-YGGDRASIL` | Yggdrasil Network — project documentation and whitepaper: addresses derived from keys, the TUN interface | site, read on 2026-11-29 | The idea of an IPv6 address that carries a key's own leading bits, found back to the whole key by a lookup among nodes, and of a tunnel that carries it | free (online: yggdrasil-network.github.io) | — |

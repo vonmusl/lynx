@@ -34,8 +34,8 @@ The constitution lets a specification name technology only where the name is the
 meant to shrink.
 
 - Ed25519, PKCS #8 and PEM (FR-003): the key format that crosses the boundary from the application
-- BLAKE3 (FR-005): the cryptographic primitive an identifier is derived with, from the constitution's closed list
-- IPv6 fd00::/8 and RFC 4291 text (FR-006, FR-008): the address format that crosses the boundary to the network
+- Yggdrasil's derivation (FR-005, FR-010, FR-011): the bit layout is the rule, since it makes lynx's names Yggdrasil's for the same key
+- IPv6, the fd00::/8 range by default, a /64 subnet and RFC 4291 text (FR-006, FR-008, FR-010, FR-012): the address format that crosses the boundary to the network
 - UUID version 8 (FR-007, FR-008): the name format other systems read
 
 ## Notes

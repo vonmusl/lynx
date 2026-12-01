@@ -80,10 +80,10 @@ validate both.
 
 ### Functional Requirements
 
-- **FR-001** `[implemented]` — The system MUST read a public key from its 32 bytes or its text of 64 hexadecimal digits, and a link from its 128 bytes — its key, the key above it, then the signature — or its text of 256 hexadecimal digits, upper or lower case; and refuse bytes or text of another length, a character that is not a hexadecimal digit, a key that is not a point Ed25519 accepts, or a link whose key above is its own key, naming the length, the position or the reason.
+- **FR-001** `[pending]` — The system MUST read a public key from its 32 bytes or its text of 64 hexadecimal digits, and a link from its 128 bytes — its key, the key above it, then the signature — or its text of 256 hexadecimal digits, upper or lower case; and refuse bytes or text of another length, a character that is not a hexadecimal digit, a key that is not a point Ed25519 accepts, a key whose first 128 bits are all zero, which names no node (`specs/001-keys-and-identity`, FR-013), or a link whose key above is its own key, naming the length, the position or the reason.
   - **Standard**: [RFC-8032] §5.1.3 (clause not verified)
-  - **Code**: `crates/lynx-core/src/chain/mod.rs`, `crates/lynx-core/src/identity/key.rs`
-  - **Test**: `crates/lynx-core/src/chain/tests.rs`
+  - **Code**: —
+  - **Test**: —
 - **FR-002** `[implemented]` — The system MUST validate a chain — links, leaf first, each naming as its key above the key of the link after it — against an authority key it is given: refuse a chain whose links do not follow on so; check each link's signature with Ed25519, strictly, under the key above the link names, over the bytes `lynx-chain-v1`, a zero byte, the key above and the link's key, until the link whose key above is the authority's; and give, when it passes, the keys it passes through, from the leaf to the authority. The links after that one are not read.
   - **Standard**: [RFC-8032] §5.1.7 (clause not verified)
   - **Code**: `crates/lynx-core/src/chain/mod.rs`, `crates/lynx-core/src/identity/key.rs`
