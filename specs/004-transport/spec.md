@@ -8,19 +8,21 @@ Two lynx nodes talk over the connections of a peer-to-peer transport, iroh's pro
 handshake is mutual TLS 1.3 with raw public keys, one cipher suite, one post-quantum
 hybrid key exchange and one signature scheme. A node has one **endpoint**, bound to one UDP port,
 from which it dials peers by their key and accepts them. Right after the handshake the two ends
-exchange their chains of keys and admit or refuse each other; only then does the application
-see the connection, which carries messages on streams and packets as datagrams until silence, a
-close or a revocation ends it. A node can be found with no server at all: it publishes its
-addresses in a public distributed table, under a record its own key signs.
+exchange their chains of keys, check them, and hand each other to the **admission policy** the
+application plugs in, which admits or refuses; only then does the application see the connection,
+which carries messages on streams and packets as datagrams until silence, a close or a revocation
+ends it. A node can be found with no server at all: it publishes its addresses in a public
+distributed table, under a record its own key signs.
 
 **In scope**: the endpoint; dialing by key; finding a peer's addresses — given with the dial, or
 looked up in the public table —; asking the local router to open a port; the TLS profile and the
-key exchange; credentials; admission right after the handshake; the protocol name and its version;
-streams, messages and datagrams; limits and deadlines; keep-alive; the randomness of the handshake;
-how a connection ends; what the application sees of a connection.
+key exchange; credentials; admission right after the handshake, and the interface of an admission
+policy; the protocol name and its version; streams, messages and datagrams; limits and deadlines;
+keep-alive; the randomness of the handshake; how a connection ends; what the application sees of a
+connection.
 
-**Out of scope**: validating a chain (`specs/002-chains`); the lists a peer is judged by
-(`specs/003-membership`); the options' form (`specs/005-configuration`); finding a node's key from
+**Out of scope**: validating a chain (`specs/002-chains`); the default admission policy, the
+whitelist and the blacklist (`specs/003-membership`); the options' form (`specs/005-configuration`); finding a node's key from
 its address (`specs/007-lookup`); relays and the NAT traversal they coordinate, a later feature;
 forwarding traffic through other nodes, which lynx never does.
 
@@ -155,7 +157,8 @@ timeout and see the connection end as silent.
 
 - A chain message larger than its bound, or one that does not arrive within the opening deadline,
   closes the connection as refused.
-- A connection whose peer is blocked mid-stream ends at once, as revoked, whatever it was sending.
+- A connection whose peer its admission policy revokes mid-stream ends at once, as revoked, whatever it
+  was sending.
 - A record in the table that is older than one already seen for the same key is ignored.
 
 ## Requirements *(mandatory)*
@@ -174,7 +177,7 @@ timeout and see the connection end as silent.
   - **Standard**: [RFC-8446] §4.4.2 (clause not verified)
   - **Code**: `crates/lynx-core/src/tls/mod.rs`, `crates/lynx-core/src/transport/endpoint.rs`
   - **Test**: `crates/lynx-core/src/tls/tests.rs`
-- **FR-004** `[implemented]` — The system MUST, right after the handshake and before any application data, have each end send its chain to the other as one bounded message on the connection's first stream; validate the chain received (`specs/002-chains`), refuse it when its leaf's key is not the key the handshake proved, and judge the proven peer against the whitelist and the blacklist (`specs/003-membership`) and the application's own check; and close a connection that is not admitted, with the refusal's code, before the application learns of it, the other end learning the refusal.
+- **FR-004** `[pending]` — The system MUST, right after the handshake and before any application data, have each end send its chain to the other as one bounded message on the connection's first stream; refuse a chain that does not read, whose links do not each verify (`specs/002-chains`), or whose leaf's key is not the key the handshake proved; hand the proven key, the chain and the use — the application's protocol and version, or a link of the lookup (`specs/007-lookup`) — to the admission policy the application gives (FR-028), admitting the peer into the group it names; and close a connection that is not admitted, with the policy's refusal code, before the application learns of it, the other end learning the refusal.
   - **Standard**: [RFC-8446] §4.4.3 (clause not verified)
   - **Code**: `crates/lynx-core/src/transport/admit.rs`
   - **Test**: `crates/lynx-core/src/transport/admit.rs`, `crates/lynx-core/src/transport/tests.rs`
@@ -246,6 +249,18 @@ timeout and see the connection end as silent.
   - **Standard**: [RFC-6887] (clause not verified)
   - **Code**: `crates/lynx-core/src/transport/endpoint.rs`
   - **Test**: no test
+- **FR-028** `[pending]` — The system MUST take as admission policy any implementation of an interface it declares, which, given a candidate — the proven key, its checked chain and the use —, admits it into a group or refuses it with a code from 0 to 65 535 and a reason; and which, once it admitted a peer, may at any time while the connection is open revoke it, the connection then closed as revoked with the policy's reason, or move it to another group, the application then told; and stop following the connection once it ends.
+  - **Standard**: [NIST-800-53] AC-2 (clause not verified)
+  - **Code**: —
+  - **Test**: —
+- **FR-029** `[pending]` — The system MUST offer a stack of admission policies: every layer judges the candidate in order, the first refusal ends the judgement with that layer's refusal, the first layer's group names the peer, any layer may later revoke it, and only the first layer's regrouping moves it; and an empty stack admits no one.
+  - **Standard**: —
+  - **Code**: —
+  - **Test**: —
+- **FR-030** `[pending]` — The system MUST offer an admission policy made of a function the application gives, which judges each candidate once and never revokes or moves a peer afterwards.
+  - **Standard**: —
+  - **Code**: —
+  - **Test**: —
 
 ### Key Entities
 
@@ -256,6 +271,9 @@ timeout and see the connection end as silent.
 - **Connection**: a proven and admitted peer, an agreed version, streams and datagrams, until it ends.
 - **Credentials**: the identity key and the chain whose leaf carries its public key.
 - **Proven peer**: chain, key, identifier, address and group.
+- **Admission policy**: what decides, from a proven key and its checked chain, whether a peer is admitted,
+  into which group, and whether it stays; the whitelist and the blacklist by default
+  (`specs/003-membership`).
 - **Stream**: a tagged, prioritized, bidirectional carrier of whole messages.
 - **Datagram**: an unreliable packet, delivered whole or not at all.
 
