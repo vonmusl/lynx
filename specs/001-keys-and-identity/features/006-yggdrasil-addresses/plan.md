@@ -1,6 +1,6 @@
 # Implementation Plan: Yggdrasil-derived addresses
 
-**Branch**: `feature/006-yggdrasil-addresses` | **Specification**: [001-keys-and-identity](spec.md), with [002-chains](../002-chains/spec.md), [004-transport](../004-transport/spec.md), [005-configuration](../005-configuration/spec.md)
+**Branch**: `feature/006-yggdrasil-addresses` | **Specification**: [001-keys-and-identity](../../spec.md), with [002-chains](../../../002-chains/spec.md), [004-transport](../../../004-transport/spec.md), [005-configuration](../../../005-configuration/spec.md)
 
 **Input**: the twelve `[pending]` requirements of `specs/deviations.md` — 001 FR-005 to FR-008 and FR-010 to FR-013, 002 FR-001, 004 FR-009, 005 FR-001 and FR-003
 

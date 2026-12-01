@@ -250,7 +250,7 @@ timeout and see the connection end as silent.
 
 - **Endpoint**: one UDP port and one identity, from which a node dials and accepts.
 - **Locator**: the IP address and port a peer is reached at — always both; distinct from the peer's
-  fd00::/8 address, which names it (`specs/001-keys-and-identity`).
+  lynx address, under the endpoint's prefix, which names it (`specs/001-keys-and-identity`).
 - **Record**: a node's locators, signed by its key, published in the public table.
 - **Connection**: a proven and admitted peer, an agreed version, streams and datagrams, until it ends.
 - **Credentials**: the identity key and the chain whose leaf carries its public key.
