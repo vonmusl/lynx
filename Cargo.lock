@@ -69,9 +69,6 @@ name = "arrayvec"
 version = "0.7.9"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "47a64a0fd06e123e9e3cf3ad01432af17dcab8185e8023edcf184fe696f9675d"
-dependencies = [
- "zeroize",
-]
 
 [[package]]
 name = "async_io_stream"
@@ -148,7 +145,6 @@ dependencies = [
  "cfg-if",
  "constant_time_eq",
  "cpufeatures 0.3.1",
- "zeroize",
 ]
 
 [[package]]
@@ -1534,7 +1530,6 @@ checksum = "4050469837a6ff301cd14c1f8f24f88549e6d548f24f64e2148eb0f72cebc51f"
 name = "lynx-core"
 version = "0.1.0"
 dependencies = [
- "blake3",
  "curve25519-dalek",
  "ed25519-dalek",
  "futures-util",
@@ -1543,7 +1538,6 @@ dependencies = [
  "iroh-mainline-address-lookup",
  "n0-mainline",
  "rustls",
- "rustls-webpki",
  "serde",
  "sntrup761",
  "subtle",

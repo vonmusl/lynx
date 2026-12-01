@@ -223,7 +223,7 @@ impl Endpoint {
         tokens.sent(0);
         let server = Arc::new(iroh.create_server_config_builder(alpns).set_transport_config(transport).set_validation_token_config(tokens).build());
         let own = admit::message(credentials.chain()).into();
-        let admission = Admission { lists, alpn: options.alpn.clone(), versions: options.versions.clone(), check, own };
+        let admission = Admission { lists, alpn: options.alpn.clone(), versions: options.versions.clone(), check, own, prefix: options.prefix };
         let (events, _) = broadcast::channel(EVENTS);
         let places = Arc::new(Places::new(options.connections));
         let shared = Arc::new(Shared { admission, options, places, server, events });

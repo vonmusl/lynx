@@ -1,13 +1,17 @@
-//! # The three names of a node (spec 001, FR-005 to FR-009).
+//! # The names of a node (spec 001, FR-005 to FR-013).
 //!
-//! A node is its Ed25519 key. From the key comes its **identifier**: the first 120 bits of the BLAKE3
-//! hash of the key's 32 bytes, in key-derivation mode under lynx's own context, so that no other use of
-//! BLAKE3 on the same key gives the same bits. The identifier is the node's **IPv6 address** once the
-//! octet `fd` is put in front — the Unique Local range, `fd00::/8` (RFC 4193) — and its **UUID** once
-//! its bits are laid around the version and variant bits of a version 8 UUID (RFC 9562), the two spare
-//! bits left at zero. The three convert into one another without loss.
+//! A node is its Ed25519 key, and its names carry the key's own leading bits, as Yggdrasil's addresses
+//! do. Its **identifier** is a zero bit, the count of the key's leading zero bits in seven bits, then the
+//! 112 bits after the key's first one bit, inverted. Under a [`Prefix`] octet — `fd`, the Unique Local
+//! range (RFC 4193), unless the configuration names another — the identifier is the node's **IPv6
+//! address**; the same octet with the next bit set opens its **subnet**, a /64 holding the count and the
+//! next 48 bits; its **UUID** lays the identifier's bits around the version and variant bits of a version
+//! 8 UUID (RFC 9562). A lynx address is the address Yggdrasil gives the same key, with Yggdrasil's first
+//! octet, `02`, replaced by the prefix.
 //!
-//! An identifier is a name, never a proof: whoever claims one proves it with the key, in the handshake.
+//! No name holds a whole key — an address has 128 bits, a key 256 —: each gives the key's leading bits
+//! back as a [`PartialKey`], and a whole key found elsewhere is taken only when it matches. A name is
+//! never a proof: whoever claims one proves it with the key, in the handshake.
 
 mod key;
 
@@ -17,15 +21,20 @@ use std::str::FromStr;
 
 pub use key::{IdentityKey, PublicKey};
 
-/// The context the identifier is derived under (BLAKE3 §2.6): fixed forever, since changing it
-/// renames every node.
-const CONTEXT: &str = "lynx 2026-11-30 node identifier";
-
 /// The length of an identifier: 120 bits.
 const ID: usize = 15;
 
-/// The octet every lynx address begins with: the Unique Local prefix with its L bit set.
-const PREFIX: u8 = 0xfd;
+/// The length of a subnet's bits after the prefix octet: 56.
+const SUBNET: usize = 7;
+
+/// The most leading zero bits a name counts: what seven bits hold.
+const MAX_COUNT: u32 = 127;
+
+/// The bits of the key an identifier carries after its count and the key's first one bit.
+const ID_KEY_BITS: u32 = 112;
+
+/// The bits of the key a subnet carries after its count and the key's first one bit.
+const SUBNET_KEY_BITS: u32 = 48;
 
 /// The version nibble of a version 8 UUID.
 const VERSION: u128 = 0x8;
@@ -33,9 +42,9 @@ const VERSION: u128 = 0x8;
 /// The two variant bits of an RFC 9562 UUID: `10`.
 const VARIANT: u128 = 0b10;
 
-/// A mask of the `bits` lowest bits.
+/// A mask of the `bits` lowest bits, all 128 included.
 const fn mask(bits: u32) -> u128 {
-    (1u128 << bits) - 1
+    if bits >= 128 { u128::MAX } else { (1u128 << bits) - 1 }
 }
 
 /// What went wrong reading a key or a name.
@@ -64,11 +73,27 @@ pub enum Error {
         /// Why.
         reason: String,
     },
-    /// The address is not in `fd00::/8`, so it names no lynx node.
-    #[error("reading a lynx address failed: {address} is outside fd00::/8")]
+    /// The octet's range already has a meaning on the Internet, so no lynx name may take it.
+    #[error("taking {octet:#04x} as the prefix of lynx addresses failed: its range holds {range}")]
+    Prefix {
+        /// The octet given.
+        octet: u8,
+        /// The range it falls in.
+        range: &'static str,
+    },
+    /// The address names no lynx node, or no lynx subnet, under the prefix.
+    #[error("reading the lynx address {address} failed: {reason}")]
     NotLynxAddress {
         /// The address given.
         address: Ipv6Addr,
+        /// Why it names none.
+        reason: &'static str,
+    },
+    /// The bits are not a node's identifier.
+    #[error("reading a lynx identifier failed: {reason}")]
+    NotNodeId {
+        /// Why.
+        reason: &'static str,
     },
     /// The UUID is not one a lynx identifier gives.
     #[error("reading a lynx UUID failed: {reason}")]
@@ -79,7 +104,7 @@ pub enum Error {
     /// A text form could not be read.
     #[error("reading the {form} {text:?} failed: {reason}")]
     Text {
-        /// Which form: identifier, UUID.
+        /// Which form: identifier, UUID, subnet.
         form: &'static str,
         /// The text given.
         text: String,
@@ -88,7 +113,155 @@ pub enum Error {
     },
 }
 
-/// A node's identifier: 120 bits derived from its public key.
+/// The range of `octet`'s /8, when the Internet already gives the addresses in it a meaning (RFC 4291
+/// §2.4): the unspecified, loopback and IPv4-mapped addresses, the discard prefix, global unicast,
+/// link-local and multicast.
+fn assigned(octet: u8) -> Option<&'static str> {
+    match octet {
+        0x00 => Some("the unspecified, loopback and IPv4-mapped addresses"),
+        0x01 => Some("the discard prefix, 100::/64"),
+        0x20..=0x3f => Some("global unicast addresses, 2000::/3"),
+        0xfe => Some("link-local addresses, fe80::/10"),
+        0xff => Some("multicast addresses, ff00::/8"),
+        _ => None,
+    }
+}
+
+/// The octet a network's addresses and subnets begin with (FR-012): `fd` unless the configuration names
+/// another, never one whose range already has a meaning.
+#[derive(Clone, Copy, PartialEq, Eq, Hash)]
+pub struct Prefix(u8);
+
+impl Prefix {
+    /// `fd`: the Unique Local range (RFC 4193), the prefix of every network that names no other.
+    pub const DEFAULT: Prefix = Prefix(0xfd);
+
+    /// The prefix `octet`, refused when its /8 holds addresses the Internet already gives a meaning to.
+    pub fn new(octet: u8) -> Result<Prefix, Error> {
+        match assigned(octet) {
+            Some(range) => Err(Error::Prefix { octet, range }),
+            None => Ok(Prefix(octet)),
+        }
+    }
+
+    /// The octet.
+    pub fn octet(self) -> u8 {
+        self.0
+    }
+}
+
+impl Default for Prefix {
+    /// `fd`, [`Prefix::DEFAULT`].
+    fn default() -> Prefix {
+        Prefix::DEFAULT
+    }
+}
+
+impl fmt::Display for Prefix {
+    /// The octet as two lowercase hexadecimal digits.
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(f, "{:02x}", self.0)
+    }
+}
+
+impl fmt::Debug for Prefix {
+    /// The octet, named.
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(f, "Prefix({self})")
+    }
+}
+
+/// A key's 256 bits as two numbers, its first byte the most significant of the first.
+fn halves(key: &[u8; 32]) -> (u128, u128) {
+    let mut high = [0u8; 16];
+    let mut low = [0u8; 16];
+    high.copy_from_slice(&key[..16]);
+    low.copy_from_slice(&key[16..]);
+    (u128::from_be_bytes(high), u128::from_be_bytes(low))
+}
+
+/// The identifier of a key's bits, as a 120-bit number (FR-005): the count of the key's leading zero
+/// bits, at most 127, then the 112 bits after the bit that ends the count, inverted; its top bit zero.
+/// Yggdrasil walks the inverted key bit by bit; the same bits come from one count and one shift here.
+fn identifier(key: &[u8; 32]) -> u128 {
+    let (high, low) = halves(key);
+    let count = high.leading_zeros().min(MAX_COUNT);
+    let skip = count + 1;
+    // The 128 bits of the inverted key after its first `skip`, which runs from 1 to 128.
+    let window = if skip == 128 { !low } else { (!high << skip) | (!low >> (128 - skip)) };
+    (u128::from(count) << ID_KEY_BITS) | (window >> (128 - ID_KEY_BITS))
+}
+
+/// The 256-bit number, as two halves, holding the `width` low bits of `value` at `at` bits from the
+/// top; `at + width` is at most 256 and `width` at most 128.
+fn placed(value: u128, width: u32, at: u32) -> (u128, u128) {
+    let shift = 256 - at - width;
+    if shift >= 128 {
+        (value << (shift - 128), 0)
+    } else if shift + width <= 128 {
+        (0, value << shift)
+    } else {
+        (value >> (128 - shift), value << shift)
+    }
+}
+
+/// The leading bits of a key that a name carries, and how many (FR-011): every other bit of the key is
+/// unknown, and left zero here.
+#[derive(Clone, Copy, PartialEq, Eq, Hash)]
+pub struct PartialKey {
+    /// The known bits, from the key's first; the rest zero.
+    bits: [u8; 32],
+    /// How many leading bits are known.
+    known: u16,
+}
+
+/// The partial key a name gives back: `count` zero bits, a one bit, then the `carried` low bits of
+/// `key_bits`, inverted back.
+fn partial(count: u32, key_bits: u128, carried: u32) -> PartialKey {
+    let restored = (1u128 << carried) | (!key_bits & mask(carried));
+    let (high, low) = placed(restored, carried + 1, count);
+    let mut bits = [0u8; 32];
+    bits[..16].copy_from_slice(&high.to_be_bytes());
+    bits[16..].copy_from_slice(&low.to_be_bytes());
+    PartialKey { bits, known: (count + 1 + carried) as u16 }
+}
+
+impl PartialKey {
+    /// The known bits, from the key's first, every unknown bit zero.
+    pub fn bits(&self) -> [u8; 32] {
+        self.bits
+    }
+
+    /// How many of the key's leading bits are known.
+    pub fn known(&self) -> u16 {
+        self.known
+    }
+
+    /// Whether `key`'s leading bits are exactly the known ones, every other bit left free.
+    pub fn matches(&self, key: &PublicKey) -> bool {
+        let (high, low) = halves(&key.0);
+        let (bits_high, bits_low) = halves(&self.bits);
+        let known = u32::from(self.known);
+        if known <= 128 {
+            high & !mask(128 - known) == bits_high
+        } else {
+            high == bits_high && low & !mask(256 - known) == bits_low
+        }
+    }
+}
+
+impl fmt::Debug for PartialKey {
+    /// The known bits in hexadecimal, and how many.
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(f, "PartialKey(")?;
+        for byte in self.bits {
+            write!(f, "{byte:02x}")?;
+        }
+        write!(f, ", {} bits)", self.known)
+    }
+}
+
+/// A node's identifier: 120 bits taken from its public key, the first of them zero.
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct NodeId([u8; ID]);
 
@@ -129,13 +302,37 @@ pub(crate) fn hex_bytes(text: &str) -> Option<Vec<u8>> {
     text.as_bytes().chunks(2).map(|pair| Some((hex_digit(pair[0])? << 4) | hex_digit(pair[1])?)).collect()
 }
 
+/// The seven bytes of a subnet's 56-bit number.
+fn subnet_bytes(bits: u128) -> [u8; SUBNET] {
+    let mut subnet = [0u8; SUBNET];
+    subnet.copy_from_slice(&bits.to_be_bytes()[16 - SUBNET..]);
+    subnet
+}
+
+/// The subnet's bits as a 56-bit number.
+fn subnet_number(subnet: &[u8; SUBNET]) -> u128 {
+    subnet.iter().fold(0u128, |number, byte| (number << 8) | u128::from(*byte))
+}
+
+/// Why the octets of `address` name no node under `prefix`, if they do not: another octet, or the
+/// subnets' half of the prefix.
+fn not_a_node(octets: &[u8; 16], prefix: Prefix) -> Option<&'static str> {
+    if octets[0] != prefix.0 {
+        Some("it is not under the prefix")
+    } else if octets[1] & 0x80 != 0 {
+        Some("its ninth bit is set, so it lies in the subnets' half of the prefix")
+    } else {
+        None
+    }
+}
+
+/// The reason first-bit-set bits are not a node's.
+const SUBNET_BITS: &str = "its first bit is set, which marks a subnet's bits, not a node's";
+
 impl NodeId {
-    /// The identifier of a public key: `BLAKE3-derive_key(CONTEXT, key)`, its first 15 bytes.
+    /// The identifier of a public key (FR-005).
     pub fn of(key: &PublicKey) -> NodeId {
-        let hash = blake3::derive_key(CONTEXT, &key.0);
-        let mut id = [0u8; ID];
-        id.copy_from_slice(&hash[..ID]);
-        NodeId(id)
+        NodeId(from_number(identifier(&key.0)))
     }
 
     /// The identifier's 15 bytes.
@@ -143,28 +340,44 @@ impl NodeId {
         self.0
     }
 
-    /// The identifier of its 15 bytes.
-    pub fn from_bytes(bytes: [u8; ID]) -> NodeId {
-        NodeId(bytes)
+    /// The identifier of its 15 bytes, refused when its first bit is set.
+    pub fn from_bytes(bytes: [u8; ID]) -> Result<NodeId, Error> {
+        if bytes[0] & 0x80 != 0 {
+            return Err(Error::NotNodeId { reason: SUBNET_BITS });
+        }
+        Ok(NodeId(bytes))
     }
 
-    /// The node's IPv6 address: `fd` followed by the identifier (FR-006).
-    pub fn address(&self) -> Ipv6Addr {
+    /// The node's IPv6 address under `prefix`: the octet followed by the identifier (FR-006).
+    pub fn address(&self, prefix: Prefix) -> Ipv6Addr {
         let mut octets = [0u8; 16];
-        octets[0] = PREFIX;
+        octets[0] = prefix.0;
         octets[1..].copy_from_slice(&self.0);
         Ipv6Addr::from(octets)
     }
 
-    /// The identifier an address in `fd00::/8` carries; any other address names no lynx node.
-    pub fn from_address(address: Ipv6Addr) -> Result<NodeId, Error> {
+    /// The identifier an address carries under `prefix`; an address under another octet, or in the
+    /// subnets' half of the prefix, names no node.
+    pub fn from_address(address: Ipv6Addr, prefix: Prefix) -> Result<NodeId, Error> {
         let octets = address.octets();
-        if octets[0] != PREFIX {
-            return Err(Error::NotLynxAddress { address });
+        if let Some(reason) = not_a_node(&octets, prefix) {
+            return Err(Error::NotLynxAddress { address, reason });
         }
         let mut id = [0u8; ID];
         id.copy_from_slice(&octets[1..]);
         Ok(NodeId(id))
+    }
+
+    /// The node's subnet (FR-010): a one bit, then the identifier's count and the 48 bits after it.
+    pub fn subnet(&self) -> Subnet {
+        let bits = (as_number(&self.0) >> (120 - 8 * SUBNET as u32)) | (1u128 << (8 * SUBNET as u32 - 1));
+        Subnet(subnet_bytes(bits))
+    }
+
+    /// The leading bits of the key this identifier carries (FR-011): its count, a one bit, then 112.
+    pub fn partial_key(&self) -> PartialKey {
+        let id = as_number(&self.0);
+        partial(((id >> ID_KEY_BITS) & mask(7)) as u32, id & mask(ID_KEY_BITS), ID_KEY_BITS)
     }
 
     /// The node's UUID (FR-007): identifier bits 0–47, version `1000`, bits 48–59, variant `10`, bits
@@ -179,8 +392,8 @@ impl NodeId {
         uuid.to_be_bytes()
     }
 
-    /// The identifier a lynx UUID carries; a UUID of another version or variant, or whose two spare
-    /// bits are not zero, carries none.
+    /// The identifier a lynx UUID carries; a UUID of another version or variant, whose two spare bits
+    /// are not zero, or whose first identifier bit is set, carries none.
     pub fn from_uuid(uuid: [u8; 16]) -> Result<NodeId, Error> {
         let uuid = u128::from_be_bytes(uuid);
         if (uuid >> 76) & mask(4) != VERSION {
@@ -193,6 +406,9 @@ impl NodeId {
             return Err(Error::NotLynxUuid { reason: "its two last bits are not zero" });
         }
         let id = (((uuid >> 80) & mask(48)) << 72) | (((uuid >> 64) & mask(12)) << 60) | ((uuid >> 2) & mask(60));
+        if id >> 119 != 0 {
+            return Err(Error::NotLynxUuid { reason: SUBNET_BITS });
+        }
         Ok(NodeId(from_number(id)))
     }
 
@@ -249,107 +465,87 @@ impl fmt::Debug for NodeId {
 impl FromStr for NodeId {
     type Err = Error;
 
-    /// The identifier of 30 hexadecimal digits.
+    /// The identifier of 30 hexadecimal digits, the first of them below 8.
     fn from_str(text: &str) -> Result<NodeId, Error> {
         let refused = |reason| Error::Text { form: "identifier", text: text.to_string(), reason };
         if text.len() != 2 * ID {
             return Err(refused("it is not 30 hexadecimal digits"));
         }
         let bytes = hex_bytes(text).ok_or_else(|| refused("it holds a character that is not a hexadecimal digit"))?;
+        if bytes[0] & 0x80 != 0 {
+            return Err(refused("its first digit is 8 or above, which marks a subnet's bits, not a node's"));
+        }
         let mut id = [0u8; ID];
         id.copy_from_slice(&bytes);
         Ok(NodeId(id))
     }
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
+/// A node's /64 subnet: the 56 bits after the prefix octet — a one bit, the count, then 48 bits of the
+/// key (FR-010).
+#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub struct Subnet([u8; SUBNET]);
 
-    /// The public key of RFC 8032 §7.1, test 1.
-    const PUBLIC: [u8; 32] = [
-        0xd7, 0x5a, 0x98, 0x01, 0x82, 0xb1, 0x0a, 0xb7, 0xd5, 0x4b, 0xfe, 0xd3, 0xc9, 0x64, 0x07, 0x3a, 0x0e, 0xe1, 0x72, 0xf3,
-        0xda, 0xa6, 0x23, 0x25, 0xaf, 0x02, 0x1a, 0x68, 0xf7, 0x07, 0x51, 0x1a,
-    ];
-
-    /// A deterministic stream of identifiers for the round trips: BLAKE3 of a counter.
-    fn identifiers(count: u64) -> impl Iterator<Item = NodeId> {
-        (0..count).map(|n| NodeId::of(&PublicKey(*blake3::hash(&n.to_le_bytes()).as_bytes())))
+impl Subnet {
+    /// The first address of the /64 under `prefix`: the octet, the subnet's 56 bits, then zeros.
+    pub fn network(&self, prefix: Prefix) -> Ipv6Addr {
+        let mut octets = [0u8; 16];
+        octets[0] = prefix.0;
+        octets[1..=SUBNET].copy_from_slice(&self.0);
+        Ipv6Addr::from(octets)
     }
 
-    /// FR-005: the identifier is the first 15 bytes of BLAKE3-derive_key under lynx's context.
-    #[test]
-    fn the_identifier_is_the_derived_hash() {
-        let expected = blake3::derive_key(CONTEXT, &PUBLIC);
-        assert_eq!(NodeId::of(&PublicKey(PUBLIC)).to_bytes(), expected[..15]);
-        assert_eq!(PublicKey(PUBLIC).id(), NodeId::of(&PublicKey(PUBLIC)));
-    }
-
-    /// FR-006: the address is `fd` followed by the identifier, and gives it back.
-    #[test]
-    fn the_address_carries_the_identifier() {
-        let id = NodeId::of(&PublicKey(PUBLIC));
-        let address = id.address();
-        assert_eq!(address.octets()[0], 0xfd);
-        assert_eq!(address.octets()[1..], id.to_bytes());
-        assert_eq!(NodeId::from_address(address).unwrap(), id);
-    }
-
-    /// FR-006: an address outside fd00::/8 is refused.
-    #[test]
-    fn an_address_outside_the_range_is_refused() {
-        let foreign: Ipv6Addr = "fc00::1".parse().unwrap();
-        assert!(matches!(NodeId::from_address(foreign), Err(Error::NotLynxAddress { .. })));
-    }
-
-    /// FR-007: the UUID is version 8, RFC 9562 variant, with the two spare bits at zero.
-    #[test]
-    fn the_uuid_has_the_fixed_bits() {
-        for id in identifiers(1000) {
-            let uuid = id.uuid();
-            assert_eq!(uuid[6] >> 4, 0x8);
-            assert_eq!(uuid[8] >> 6, 0b10);
-            assert_eq!(uuid[15] & 0b11, 0);
+    /// The subnet an address lies in under `prefix`; an address under another octet, or in the nodes'
+    /// half of the prefix, lies in none.
+    pub fn from_address(address: Ipv6Addr, prefix: Prefix) -> Result<Subnet, Error> {
+        let octets = address.octets();
+        if octets[0] != prefix.0 {
+            return Err(Error::NotLynxAddress { address, reason: "it is not under the prefix" });
         }
-    }
-
-    /// FR-007, FR-008, SC-001: identifier ↔ address ↔ UUID round trips, for many identifiers.
-    #[test]
-    fn every_form_converts_back_without_loss() {
-        for id in identifiers(100_000) {
-            assert_eq!(NodeId::from_address(id.address()).unwrap(), id);
-            assert_eq!(NodeId::from_uuid(id.uuid()).unwrap(), id);
-            assert_eq!(NodeId::from_uuid_text(&id.uuid_text()).unwrap(), id);
-            assert_eq!(NodeId::from_uuid_text(&id.urn()).unwrap(), id);
-            assert_eq!(id.to_string().parse::<NodeId>().unwrap(), id);
+        if octets[1] & 0x80 == 0 {
+            return Err(Error::NotLynxAddress { address, reason: "its ninth bit is zero, so it is a node's address, in no subnet" });
         }
+        let mut subnet = [0u8; SUBNET];
+        subnet.copy_from_slice(&octets[1..=SUBNET]);
+        Ok(Subnet(subnet))
     }
 
-    /// FR-007: a UUID of another version, variant, or with spare bits set, is refused.
-    #[test]
-    fn foreign_uuids_are_refused() {
-        let good = NodeId::of(&PublicKey(PUBLIC)).uuid();
-        let mut v4 = good;
-        v4[6] = (v4[6] & 0x0f) | 0x40;
-        assert!(matches!(NodeId::from_uuid(v4), Err(Error::NotLynxUuid { .. })));
-        let mut variant = good;
-        variant[8] &= 0x3f;
-        assert!(matches!(NodeId::from_uuid(variant), Err(Error::NotLynxUuid { .. })));
-        let mut spare = good;
-        spare[15] |= 0b01;
-        assert!(matches!(NodeId::from_uuid(spare), Err(Error::NotLynxUuid { .. })));
+    /// The subnet's text under `prefix` (FR-008): its first address, then `/64`.
+    pub fn text(&self, prefix: Prefix) -> String {
+        format!("{}/64", self.network(prefix))
     }
 
-    /// FR-008: the text forms are 30 hex digits, and the hyphenated UUID.
-    #[test]
-    fn the_text_forms() {
-        let id = NodeId::of(&PublicKey(PUBLIC));
-        assert_eq!(id.to_string().len(), 30);
-        let text = id.uuid_text();
-        assert_eq!(text.len(), 36);
-        assert_eq!(&text[14..15], "8");
-        assert!(id.urn().starts_with("urn:uuid:"));
-        assert!("xyz".parse::<NodeId>().is_err());
-        assert!(NodeId::from_uuid_text("not-a-uuid").is_err());
+    /// The subnet of its text under `prefix`: its first address — the last 64 bits zero — then `/64`.
+    pub fn from_text(text: &str, prefix: Prefix) -> Result<Subnet, Error> {
+        let refused = |reason| Error::Text { form: "subnet", text: text.to_string(), reason };
+        let (address, length) = text.split_once('/').ok_or_else(|| refused("it is not an address followed by /64"))?;
+        if length != "64" {
+            return Err(refused("its prefix length is not 64"));
+        }
+        let address: Ipv6Addr = address.parse().map_err(|_| refused("its address is not RFC 4291 text"))?;
+        if u128::from(address) & mask(64) != 0 {
+            return Err(refused("its last 64 bits are not zero"));
+        }
+        Subnet::from_address(address, prefix)
+    }
+
+    /// The leading bits of the key this subnet carries (FR-011): its count, a one bit, then 48.
+    pub fn partial_key(&self) -> PartialKey {
+        let bits = subnet_number(&self.0);
+        partial(((bits >> SUBNET_KEY_BITS) & mask(7)) as u32, bits & mask(SUBNET_KEY_BITS), SUBNET_KEY_BITS)
     }
 }
+
+impl fmt::Debug for Subnet {
+    /// The subnet's 56 bits in hexadecimal, named.
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(f, "Subnet(")?;
+        for byte in self.0 {
+            write!(f, "{byte:02x}")?;
+        }
+        write!(f, ")")
+    }
+}
+
+#[cfg(test)]
+mod tests;

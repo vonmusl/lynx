@@ -47,14 +47,20 @@ async fn connect(dialing: &Endpoint, accepting: &Endpoint, name: &str) -> (Conne
 }
 
 /// FR-001, FR-002, FR-009: two endpoints connect both ways on one port each, each seeing the other's
-/// proven key, identifier, address and group — over ChaCha20-Poly1305 alone, which the provider offers.
+/// proven key, identifier, group, and address and subnet under its own prefix — the default on one end,
+/// `02` on the other — over ChaCha20-Poly1305 alone, which the provider offers.
 #[tokio::test(flavor = "multi_thread")]
 async fn two_endpoints_connect_both_ways() {
-    let (a, b) = (endpoint("node-a").await, endpoint("node-b").await);
+    let yggdrasil = Prefix::new(0x02).unwrap();
+    let a = endpoint("node-a").await;
+    let b = endpoint_with("node-b", Options { prefix: yggdrasil, ..options() }, lists(), None).await;
     let (to_b, from_a) = connect(&a, &b, "node-b").await;
     assert_eq!(to_b.peer().public_key(), key("node-b"));
+    assert_eq!(to_b.peer().address(), key("node-b").id().address(Prefix::DEFAULT));
+    assert_eq!(to_b.peer().subnet(), key("node-b").id().subnet().network(Prefix::DEFAULT));
     assert_eq!(from_a.peer().id(), key("node-a").id());
-    assert_eq!(from_a.peer().address(), key("node-a").id().address());
+    assert_eq!(from_a.peer().address(), key("node-a").id().address(yggdrasil));
+    assert_eq!(from_a.peer().subnet(), key("node-a").id().subnet().network(yggdrasil));
     assert_eq!(from_a.peer().group(), GroupName(0));
     assert_eq!(from_a.peer().chain(), &chain("node-a"));
     let (to_a, _) = connect(&b, &a, "node-a").await;

@@ -31,7 +31,7 @@
 
 ## 🧭 How it works
 
-🪪 **The address is the key.** A node's identity is an Ed25519 key. From it come a 120-bit identifier, an IPv6 address — the Unique Local prefix `fd00::/8` followed by those 120 bits — and a version 8 UUID carrying the same bits. The three forms convert into one another without loss, and none can be claimed without the key: every connection checks the address against the key the handshake proved, and every packet's source against its sender.
+🪪 **The address is the key.** A node's identity is an Ed25519 key, and its names carry the key's own leading bits, derived exactly as Yggdrasil derives its addresses: a 120-bit identifier, an IPv6 address — the Unique Local prefix `fd00::/8` by default, or an octet the operator chooses, followed by those 120 bits —, a /64 subnet and a version 8 UUID. A lynx address is Yggdrasil's address for the same key with its first octet replaced. No address can hold a whole key, but each gives the key's first 113 bits or more back, so a key found elsewhere is checked against the address; and none can be claimed without the key: every connection checks the address against the key the handshake proved, and every packet's source against its sender.
 
 📜 **Admission is a chain of keys to a root.** Each network has a root key, made by its operator with any tool they like. A node presents a chain of Ed25519 keys, each signed by the key above it, up to that root or an anchor below it; lynx validates it right after the handshake and admits the node according to a whitelist of groups and a blacklist of keys that can revoke a node, or a whole branch, while it is connected.
 
@@ -52,9 +52,9 @@
 
 ## 🔐 Cryptography
 
-🥇 lynx uses Daniel J. Bernstein's primitives and accepts no weaker fallback: ChaCha20-Poly1305 is the only TLS 1.3 suite, the key exchange is the post-quantum hybrid sntrup761 + X25519, keys, signatures and the links of a chain are Ed25519, and hashing and identifiers are BLAKE3. There is no AES (beyond what QUIC itself fixes for its first packets), no RSA, no NIST curve and no TLS before 1.3.
+🥇 lynx uses Daniel J. Bernstein's primitives and accepts no weaker fallback: ChaCha20-Poly1305 is the only TLS 1.3 suite, the key exchange is the post-quantum hybrid sntrup761 + X25519, keys, signatures and the links of a chain are Ed25519, and hashing, where lynx needs it, is BLAKE3. There is no AES (beyond what QUIC itself fixes for its first packets), no RSA, no NIST curve and no TLS before 1.3.
 
-> ⚠️ Not every implementation lynx uses has had a public security audit. The sntrup761 implementation, the hybrid key exchange's combiner, iroh and its QUIC stack, and the BLAKE3 crate are among those without one; lynx also carries two small patches of its own to iroh, kept in the open under `patches/`. Each is recorded, with its safeguard and its migration path, in the *Accepted Deviations* of the specification that uses it. Moving to audited implementations is planned once the first version works.
+> ⚠️ Not every implementation lynx uses has had a public security audit. The sntrup761 implementation, the hybrid key exchange's combiner, and iroh and its QUIC stack are among those without one; lynx also carries two small patches of its own to iroh, kept in the open under `patches/`. Each is recorded, with its safeguard and its migration path, in the *Accepted Deviations* of the specification that uses it. Moving to audited implementations is planned once the first version works.
 
 ---
 

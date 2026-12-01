@@ -15,6 +15,7 @@
 //! versions = [1]
 //! group = 0xFE31
 //! port-mapping = true
+//! prefix = 0xFD                # the octet of addresses; 0x02 gives Yggdrasil's own
 //!
 //! [endpoint.table]
 //! enabled = true
@@ -55,7 +56,7 @@ use zeroize::Zeroizing;
 
 use super::{Config, Error, Options, Table, Window};
 use crate::chain::{Chain, Link};
-use crate::identity::{IdentityKey, PublicKey};
+use crate::identity::{Error as NameError, IdentityKey, Prefix, PublicKey};
 use crate::lists::{Blacklist, Group, GroupName, Lists, Whitelist};
 use crate::tls::Credentials;
 
@@ -89,6 +90,8 @@ struct Endpoint {
     group: Option<u16>,
     /// Whether to ask the router for a port mapping.
     port_mapping: Option<bool>,
+    /// The octet of addresses.
+    prefix: Option<u8>,
     /// `[endpoint.table]`.
     #[serde(default)]
     table: TableEntry,
@@ -198,6 +201,14 @@ fn duration(path: &'static str, text: &str) -> Result<Duration, Error> {
     }
 }
 
+/// The prefix of the octet `octet`, read at `endpoint.prefix`, refused with the range it falls in.
+fn prefix_of(octet: u8) -> Result<Prefix, Error> {
+    Prefix::new(octet).map_err(|error| match error {
+        NameError::Prefix { range, .. } => invalid("endpoint.prefix", format!("{octet:#04x}"), range),
+        _ => invalid("endpoint.prefix", format!("{octet:#04x}"), "an octet lynx can name addresses under"),
+    })
+}
+
 /// The options of `[endpoint]`, each left out taking its default.
 fn options(endpoint: Endpoint) -> Result<Options, Error> {
     let defaults = Options::default();
@@ -227,6 +238,7 @@ fn options(endpoint: Endpoint) -> Result<Options, Error> {
             bootstrap: endpoint.table.bootstrap.unwrap_or(defaults.table.bootstrap),
         },
         port_mapping: endpoint.port_mapping.unwrap_or(defaults.port_mapping),
+        prefix: endpoint.prefix.map_or(Ok(defaults.prefix), prefix_of)?,
     };
     options.validate()?;
     Ok(options)

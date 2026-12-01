@@ -37,7 +37,7 @@ pub use error::{At, Error, Garbled, Op, Refusal};
 pub use stream::{Receiver, Sender, Stream};
 
 use crate::chain::Chain;
-use crate::identity::{NodeId, PublicKey};
+use crate::identity::{NodeId, Prefix, PublicKey};
 use crate::lists::{GroupName, Refused, Verdict, Watched};
 
 /// The code a connection is closed with when the application's handles are all gone without closing
@@ -62,12 +62,14 @@ pub struct Peer {
     chain: Chain,
     /// The group the lists admitted it in when it opened.
     group: GroupName,
+    /// The octet the endpoint names addresses and subnets under.
+    prefix: Prefix,
 }
 
 impl Peer {
-    /// The peer that proved `key` and presented `chain`, admitted in `group`.
-    pub(crate) fn new(key: PublicKey, chain: Chain, group: GroupName) -> Peer {
-        Peer { key, chain, group }
+    /// The peer that proved `key` and presented `chain`, admitted in `group`, named under `prefix`.
+    pub(crate) fn new(key: PublicKey, chain: Chain, group: GroupName, prefix: Prefix) -> Peer {
+        Peer { key, chain, group, prefix }
     }
 
     /// The chain it presented, its own link first; empty when its key is an authority.
@@ -85,9 +87,14 @@ impl Peer {
         self.public_key().id()
     }
 
-    /// Its fd00::/8 address.
+    /// Its address under the endpoint's prefix (spec 001, FR-006).
     pub fn address(&self) -> Ipv6Addr {
-        self.id().address()
+        self.key.id().address(self.prefix)
+    }
+
+    /// The first address of its /64 subnet under the endpoint's prefix (spec 001, FR-010).
+    pub fn subnet(&self) -> Ipv6Addr {
+        self.key.id().subnet().network(self.prefix)
     }
 
     /// The group the lists admitted it in when the connection opened ([`Connection::groups`] follows

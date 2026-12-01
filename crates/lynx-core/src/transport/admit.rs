@@ -23,7 +23,7 @@ use iroh::endpoint::{ConnectingError, Connection as Quic, ConnectionError, ReadE
 
 use super::{At, Error, Garbled, Judged, Peer, Refusal, Side};
 use crate::chain::{Chain, Link, LINK, MAX_CHAIN};
-use crate::identity::PublicKey;
+use crate::identity::{Prefix, PublicKey};
 use crate::lists::{Lists, OnVerdict, Watched};
 
 /// The first byte of an admission message.
@@ -57,6 +57,8 @@ pub(crate) struct Admission {
     pub(crate) check: Option<Check>,
     /// This end's admission message.
     pub(crate) own: Arc<[u8]>,
+    /// The octet the endpoint names its peers' addresses and subnets under.
+    pub(crate) prefix: Prefix,
 }
 
 /// A connection that has opened: the transport's connection, the peer it proved, the version agreed,
@@ -230,7 +232,7 @@ fn admitted(at: &At, admission: &Admission, quic: &Quic, chain: Chain, proven: P
         close(quic, Refusal::of_refused(&refused));
         Error::Barred { at: *at, refused }
     })?;
-    let peer = Peer::new(proven, chain, group);
+    let peer = Peer::new(proven, chain, group, admission.prefix);
     if let Some(check) = &admission.check {
         check(&peer).map_err(|code| {
             close(quic, Refusal::Check);

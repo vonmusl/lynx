@@ -44,11 +44,14 @@ pub enum Error {
         /// Why.
         reason: String,
     },
-    /// One of a link's keys is not a point Ed25519 accepts.
-    #[error("reading a link failed: its {which} is not a point Ed25519 accepts")]
+    /// One of a link's keys is one lynx refuses: not a point Ed25519 accepts, of small order, or a key
+    /// that names no node.
+    #[error("reading a link failed: its {which} is refused: {reason}")]
     Key {
         /// Which key: the key, or the key above.
         which: &'static str,
+        /// Why.
+        reason: &'static str,
     },
     /// A link whose key above is its own key.
     #[error("reading a link failed: its key above, node {id}, is its own key")]
@@ -110,18 +113,18 @@ pub struct Link {
 }
 
 impl Link {
-    /// The link of its 128 bytes — the key, the key above, the signature —, refusing a key that is not a
-    /// point Ed25519 accepts and a key above that is the link's own (FR-001).
+    /// The link of its 128 bytes — the key, the key above, the signature —, refusing a key lynx refuses
+    /// (not a point, of small order, or naming no node) and a key above that is the link's own (FR-001).
     pub fn from_bytes(bytes: &[u8; LINK]) -> Result<Link, Error> {
         let (key, rest) = bytes.split_first_chunk::<KEY>().ok_or(Error::Length { found: LINK })?;
         let (above, signature) = rest.split_first_chunk::<KEY>().ok_or(Error::Length { found: LINK })?;
         let signature: [u8; 64] = signature.try_into().map_err(|_| Error::Length { found: LINK })?;
         let (key, above) = (PublicKey::from_bytes(*key), PublicKey::from_bytes(*above));
-        if !key.is_point() {
-            return Err(Error::Key { which: "key" });
+        if let Some(reason) = key.refusal() {
+            return Err(Error::Key { which: "key", reason });
         }
-        if !above.is_point() {
-            return Err(Error::Key { which: "key above" });
+        if let Some(reason) = above.refusal() {
+            return Err(Error::Key { which: "key above", reason });
         }
         if key == above {
             return Err(Error::AboveItself { id: key.id() });

@@ -36,8 +36,22 @@ impl PublicKey {
         PublicKey(bytes)
     }
 
-    /// The key from its text of 64 hexadecimal digits, upper or lower case, refusing a key that is not a
-    /// point Ed25519 accepts (spec 002, FR-001).
+    /// Why lynx refuses the key, when it does (spec 001, FR-013; spec 002, FR-001): a key whose first
+    /// 128 bits are all zero names no node; one that is not a point Ed25519 accepts, or is of small
+    /// order, can carry no signature of worth. The first is checked first: it needs no arithmetic.
+    pub(crate) fn refusal(&self) -> Option<&'static str> {
+        if self.0[..16].iter().all(|byte| *byte == 0) {
+            return Some("its first 128 bits are zero, so it names no node");
+        }
+        match VerifyingKey::from_bytes(&self.0) {
+            Err(_) => Some("it is not a point Ed25519 accepts"),
+            Ok(key) if key.is_weak() => Some("it is a point of small order"),
+            Ok(_) => None,
+        }
+    }
+
+    /// The key from its text of 64 hexadecimal digits, upper or lower case, refusing a key lynx refuses
+    /// ([`PublicKey::refusal`]).
     pub fn from_text(text: &str) -> Result<PublicKey, Error> {
         let refused = |reason| Error::Text { form: "public key", text: text.to_string(), reason };
         if text.len() != 2 * KEY {
@@ -47,18 +61,15 @@ impl PublicKey {
         let mut key = [0u8; KEY];
         key.copy_from_slice(&bytes);
         let key = PublicKey(key);
-        if key.is_point() { Ok(key) } else { Err(refused("it is not a point Ed25519 accepts")) }
+        match key.refusal() {
+            Some(reason) => Err(refused(reason)),
+            None => Ok(key),
+        }
     }
 
     /// The key's 32 bytes.
     pub fn to_bytes(&self) -> [u8; KEY] {
         self.0
-    }
-
-    /// Whether the key is a point Ed25519 accepts and not one of small order, which no signature of
-    /// worth can come from.
-    pub(crate) fn is_point(&self) -> bool {
-        VerifyingKey::from_bytes(&self.0).is_ok_and(|key| !key.is_weak())
     }
 
     /// Whether `signature` is this key's Ed25519 signature of `message`, checked strictly (RFC 8032
@@ -219,6 +230,22 @@ mod tests {
     fn the_pem_form_reads() {
         let pem = "-----BEGIN PRIVATE KEY-----\nMC4CAQAwBQYDK2VwBCIEIJ1hsZ3v/VpguoRK9JLsLMREScVpezJpGXA7rAMcrn9g\n-----END PRIVATE KEY-----\n";
         assert_eq!(IdentityKey::from_pkcs8_pem(pem).unwrap().public_key().to_bytes(), PUBLIC);
+    }
+
+    /// Spec 001 FR-013, spec 002 FR-001: as text, a key whose first 128 bits are zero, one of small
+    /// order and one that is no point are refused, each with its reason; the RFC 8032 key reads.
+    #[test]
+    fn public_keys_lynx_refuses_are_refused_as_text() {
+        let reason = |text: &str| match PublicKey::from_text(text) {
+            Err(Error::Text { reason, .. }) => reason,
+            other => panic!("{other:?}"),
+        };
+        assert_eq!(reason(&format!("{}{}", "00".repeat(16), "11".repeat(16))), "its first 128 bits are zero, so it names no node");
+        assert_eq!(reason(&format!("01{}", "00".repeat(31))), "it is a point of small order");
+        let no_point = (2u8..=255).find(|y| VerifyingKey::from_bytes(&[[*y].as_slice(), &[0u8; 31]].concat().try_into().unwrap()).is_err()).unwrap();
+        assert_eq!(reason(&format!("{no_point:02x}{}", "00".repeat(31))), "it is not a point Ed25519 accepts");
+        let text: String = PUBLIC.iter().map(|byte| format!("{byte:02x}")).collect();
+        assert_eq!(PublicKey::from_text(&text).unwrap().to_bytes(), PUBLIC);
     }
 
     /// FR-004: the signing key an identity holds wipes itself when dropped — a property of its type,

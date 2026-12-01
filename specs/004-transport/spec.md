@@ -189,9 +189,9 @@ timeout and see the connection end as silent.
   - **Standard**: [RFC-8446] §6.2 (clause not verified)
   - **Code**: `crates/lynx-core/src/transport/endpoint.rs`, `crates/lynx-core/src/transport/admit.rs`
   - **Test**: `crates/lynx-core/src/transport/tests.rs`
-- **FR-009** `[implemented]` — The system MUST give, of every connection, the peer the handshake proved and admission accepted — the chain it presented, its public key, its identifier and address, and the group it was admitted into —, the IP address and port it is reached at now, and nothing more about who it is.
+- **FR-009** `[implemented]` — The system MUST give, of every connection, the peer the handshake proved and admission accepted — the chain it presented, its public key, its identifier, its address and subnet under the endpoint's prefix (`specs/001-keys-and-identity`), and the group it was admitted into —, the IP address and port it is reached at now, and nothing more about who it is.
   - **Standard**: —
-  - **Code**: `crates/lynx-core/src/transport/mod.rs`
+  - **Code**: `crates/lynx-core/src/transport/mod.rs`, `crates/lynx-core/src/transport/admit.rs`
   - **Test**: `crates/lynx-core/src/transport/tests.rs`
 - **FR-010** `[implemented]` — The system MUST let either end of a connection open bidirectional streams, each beginning with a one-byte tag the opening end writes and the other end receives when accepting it; cap at the number the application gives the streams the peer keeps open at once, besides the one admission uses; and, when more than one stream has something to send, send first the one with the higher priority the application gave it.
   - **Standard**: [RFC-9000] §4.6 (clause not verified)
@@ -250,7 +250,7 @@ timeout and see the connection end as silent.
 
 - **Endpoint**: one UDP port and one identity, from which a node dials and accepts.
 - **Locator**: the IP address and port a peer is reached at — always both; distinct from the peer's
-  fd00::/8 address, which names it (`specs/001-keys-and-identity`).
+  lynx address, under the endpoint's prefix, which names it (`specs/001-keys-and-identity`).
 - **Record**: a node's locators, signed by its key, published in the public table.
 - **Connection**: a proven and admitted peer, an agreed version, streams and datagrams, until it ends.
 - **Credentials**: the identity key and the chain whose leaf carries its public key.
