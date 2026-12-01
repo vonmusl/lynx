@@ -1,6 +1,6 @@
 # Implementation Plan: A lookup among linked nodes
 
-**Branch**: `feature/007-lookup-overlay` | **Specification**: [007-lookup](spec.md), with [005-configuration](../005-configuration/spec.md) and [004-transport](../004-transport/spec.md)
+**Branch**: `feature/007-lookup-overlay` | **Specification**: [007-lookup](../../spec.md), with [005-configuration](../../../005-configuration/spec.md) and [004-transport](../../../004-transport/spec.md)
 
 **Input**: the sixteen `[pending]` requirements of `specs/deviations.md` — 007 FR-001 to FR-014, 005 FR-001 and FR-003
 
@@ -131,12 +131,13 @@ by the maintainer.
 specs/007-lookup/
 ├── spec.md
 ├── checklists/requirements.md
-├── plan.md              # this file
-├── research.md
-├── data-model.md
-├── quickstart.md
-├── contracts/public-api.md
-└── tasks.md
+└── features/007-lookup-overlay/
+    ├── plan.md              # this file
+    ├── research.md
+    ├── data-model.md
+    ├── quickstart.md
+    ├── contracts/public-api.md
+    └── tasks.md
 ```
 
 ### Source code
