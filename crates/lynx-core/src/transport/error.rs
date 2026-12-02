@@ -10,7 +10,7 @@ use std::net::SocketAddr;
 use std::time::Duration;
 
 use crate::identity::NodeId;
-use crate::lists::Refused;
+use crate::admission::Refused;
 use crate::tls::Side;
 
 /// Which connection an error is about: the peer, the IP address and port it speaks from, as far as each
@@ -67,28 +67,30 @@ pub enum Garbled {
         /// Its place in the chain, the leaf being 0.
         place: usize,
     },
+    /// A link of its chain does not verify under the key above it names (spec 002, FR-010).
+    #[error("its link {place} does not verify under the key above it")]
+    Unsound {
+        /// Its place in the chain, the leaf being 0.
+        place: usize,
+    },
     /// Its links do not follow on, each one's key above the next one's key.
     #[error("its links do not follow on")]
     Unlinked,
 }
 
 /// Why this end refused the other, or the other refused this one: what an application counts refusals
-/// by. Each refusal of admission closes the connection with its own code (contracts/wire.md).
+/// by. Each refusal of admission closes the connection with its own code (data-model of feature 008).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Refusal {
-    /// The peer's chain fits no group of the whitelist.
-    NoGroup,
-    /// A key on the peer's path is on the blacklist.
-    Blocked,
+    /// The admission policy refused the peer, with this code (spec 004, FR-028).
+    Policy(u16),
     /// The leaf of the peer's chain carries another key than the one its handshake proved.
     LeafNotProven,
-    /// The application's own check refused the peer.
-    Check,
-    /// The admission message was not one.
+    /// The admission message was not one, or a link of its chain does not verify.
     Garbled,
     /// The admission did not come within the opening deadline.
     Late,
-    /// The lists, changed, no longer admit a connected peer.
+    /// The admission policy no longer admits a connected peer.
     Revoked,
     /// The two ends speak no version of the application protocol in common.
     Protocol,
@@ -100,14 +102,15 @@ pub enum Refusal {
 /// ([`super::Connection::close`] takes a `u32`), so the two never meet.
 const OWN: u64 = 1 << 32;
 
+/// Where a policy's codes begin above the base: past the endpoint's own refusals and the ceiling's code.
+const POLICY: u64 = 0x1_0000;
+
 impl Refusal {
-    /// The code a connection is closed with when admission refuses its peer, or the lists revoke it.
+    /// The code a connection is closed with when admission refuses its peer, or the policy revokes it.
     pub(crate) fn code(self) -> Option<u64> {
         let number = match self {
-            Refusal::NoGroup => 1,
-            Refusal::Blocked => 2,
+            Refusal::Policy(code) => POLICY + u64::from(code),
             Refusal::LeafNotProven => 3,
-            Refusal::Check => 4,
             Refusal::Garbled => 5,
             Refusal::Late => 6,
             Refusal::Revoked => 7,
@@ -118,25 +121,11 @@ impl Refusal {
 
     /// The refusal a connection's close `code` says, when it is one of the endpoint's.
     pub(crate) fn of_code(code: u64) -> Option<Refusal> {
-        [
-            Refusal::NoGroup,
-            Refusal::Blocked,
-            Refusal::LeafNotProven,
-            Refusal::Check,
-            Refusal::Garbled,
-            Refusal::Late,
-            Refusal::Revoked,
-        ]
-        .into_iter()
-        .find(|refusal| refusal.code() == Some(code))
-    }
-
-    /// The refusal of the lists' verdict `refused`.
-    pub(crate) fn of_refused(refused: &Refused) -> Refusal {
-        match refused {
-            Refused::NoGroup => Refusal::NoGroup,
-            Refused::Blocked { .. } => Refusal::Blocked,
+        let number = code.checked_sub(OWN)?;
+        if let Some(policy) = number.checked_sub(POLICY).and_then(|policy| u16::try_from(policy).ok()) {
+            return Some(Refusal::Policy(policy));
         }
+        [Refusal::LeafNotProven, Refusal::Garbled, Refusal::Late, Refusal::Revoked].into_iter().find(|refusal| refusal.code() == Some(code))
     }
 }
 
@@ -255,21 +244,13 @@ pub enum Error {
         /// The node of the proven key.
         proven: NodeId,
     },
-    /// The lists do not admit the proven peer.
+    /// The admission policy does not admit the proven peer.
     #[error("{at} is refused: {refused}")]
     Barred {
         /// The connection.
         at: At,
         /// Why.
         refused: Refused,
-    },
-    /// The application's check refused the peer.
-    #[error("{at} is refused by the application's check, with code {code}")]
-    Rejected {
-        /// The connection.
-        at: At,
-        /// The check's code.
-        code: u32,
     },
     /// The peer refused this end, at admission or before.
     #[error("{at} was refused by the peer{}", .refusal.map(|refusal| format!(" ({refusal:?})")).unwrap_or_default())]
@@ -336,8 +317,7 @@ impl Error {
             Error::Versions { .. } => Some(Refusal::Protocol),
             Error::Garbled { .. } => Some(Refusal::Garbled),
             Error::LeafNotProven { .. } => Some(Refusal::LeafNotProven),
-            Error::Barred { refused, .. } => Some(Refusal::of_refused(refused)),
-            Error::Rejected { .. } => Some(Refusal::Check),
+            Error::Barred { refused, .. } => Some(Refusal::Policy(refused.code())),
             Error::Timeout { .. } => Some(Refusal::Late),
             _ => None,
         }

@@ -3,6 +3,7 @@
 use std::sync::Mutex;
 
 use super::*;
+use crate::admission::Purpose;
 use crate::chain::tests::{chain, key};
 
 /// The whitelist of the tests: the regular nodes under the root to depth 2, the administrators under
@@ -18,7 +19,12 @@ fn lists(black: Blacklist) -> Lists {
 
 /// What the lists say of the node `name`, presenting its own chain.
 fn admit(lists: &Lists, name: &str) -> Result<GroupName, Refused> {
-    lists.admit(&key(name), &chain(name))
+    lists.judge(&key(name), &chain(name))
+}
+
+/// The node `name` as a candidate of a connection for `purpose`.
+fn candidate(name: &str, purpose: Purpose) -> Candidate {
+    Candidate::new(key(name), chain(name), purpose)
 }
 
 /// FR-001: a peer is admitted into the first group its chain fits.
@@ -62,7 +68,7 @@ fn changes_judge_open_connections_again() {
     let lists = lists(Blacklist::default());
     let verdicts = Arc::new(Mutex::new(Vec::new()));
     let seen = Arc::clone(&verdicts);
-    let (_held, group) = lists.watch(key("node-a"), chain("node-a"), Box::new(move |verdict| seen.lock().unwrap().push(verdict))).unwrap();
+    let (group, _held) = Admission::admit(&lists, &candidate("node-a", Purpose::Lookup), Box::new(move |verdict| seen.lock().unwrap().push(verdict))).unwrap();
     assert_eq!(group, GroupName(0));
     lists.set_white(Whitelist::new(vec![Group::new(key("root"), 2, GroupName(7))]));
     lists.set_black(Blacklist::new([key("anchor")]));
@@ -70,7 +76,7 @@ fn changes_judge_open_connections_again() {
     let verdicts = verdicts.lock().unwrap();
     assert_eq!(verdicts.len(), 2, "regrouped once, revoked once, and never readmitted: {verdicts:?}");
     assert_eq!(verdicts[0], Verdict::Regrouped(GroupName(7)));
-    assert!(matches!(verdicts[1], Verdict::Revoked(Refused::Blocked { above: 1, .. })));
+    assert!(matches!(&verdicts[1], Verdict::Revoked(refused) if refused.code() == BLOCKED && refused.reason().contains(&key("anchor").id().to_string())));
 }
 
 /// FR-003: a connection whose hold is dropped is judged no more.
@@ -79,7 +85,7 @@ fn a_dropped_connection_is_judged_no_more() {
     let lists = lists(Blacklist::default());
     let calls = Arc::new(Mutex::new(0));
     let counted = Arc::clone(&calls);
-    let (held, _) = lists.watch(key("node-a"), chain("node-a"), Box::new(move |_| *counted.lock().unwrap() += 1)).unwrap();
+    let (_, held) = Admission::admit(&lists, &candidate("node-a", Purpose::Application { version: 1 }), Box::new(move |_| *counted.lock().unwrap() += 1)).unwrap();
     drop(held);
     lists.set_black(Blacklist::new([key("node-a")]));
     assert_eq!(*calls.lock().unwrap(), 0);
@@ -91,4 +97,19 @@ fn a_refusal_names_the_blocked_node() {
     let blocked = key("node-a");
     let text = admit(&lists(Blacklist::new([blocked])), "node-a").unwrap_err().to_string();
     assert!(text.contains(&blocked.id().to_string()), "{text}");
+}
+
+/// FR-006: the lists are an admission policy, judging every purpose alike, refusing with code 1 a chain
+/// that fits no group and with code 2 a blocked path.
+#[test]
+fn the_lists_are_a_policy() {
+    let policy = lists(Blacklist::new([key("node-b")]));
+    for purpose in [Purpose::Application { version: 1 }, Purpose::Lookup] {
+        let (group, _) = Admission::admit(&policy, &candidate("node-a", purpose), Box::new(|_| {})).unwrap();
+        assert_eq!(group, GroupName(0));
+        let stranger = Admission::admit(&policy, &candidate("stranger", purpose), Box::new(|_| {})).map(|(group, _)| group).unwrap_err();
+        assert_eq!(stranger.code(), NO_GROUP);
+        let blocked = Admission::admit(&policy, &candidate("node-b", purpose), Box::new(|_| {})).map(|(group, _)| group).unwrap_err();
+        assert_eq!(blocked.code(), BLOCKED);
+    }
 }

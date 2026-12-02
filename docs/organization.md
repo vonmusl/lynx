@@ -15,7 +15,7 @@
 | `LICENSE`, `COPYING.LESSER`, `COPYING` | The terms: LGPL 3.0 or later, and the GPL it builds on |
 | `mise.toml` | The repository's tasks |
 | `Cargo.toml`, `Cargo.lock` | The workspace, the crates lynx patches, and every locked package |
-| `crates/lynx-core/` | The library: identity, chains, lists, the TLS profile, the transport, the lookup among nodes, the configuration |
+| `crates/lynx-core/` | The library: identity, chains, the admission policy and the lists that are its default, the TLS profile, the transport, the lookup among nodes, the configuration |
 | `patches/` | The patches lynx applies to crates.io releases, each with the release's checksum |
 | `scripts/patched.sh` | Prepares the patched crates in `.build/patched/` |
 | `scripts/chain.sh` | Makes keys, links and chains with openssl, and the tests' throwaway set |

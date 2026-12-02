@@ -12,25 +12,25 @@
 //! is the application's. Both change while connections are open ([`Lists::set_white`],
 //! [`Lists::set_black`]): every open connection is judged again at once; the one no longer admitted is
 //! ended with its reason, the one whose group changed is told its new group (FR-003).
+//!
+//! Together the two lists are lynx's default admission policy (FR-006; `crate::admission`): they judge
+//! every candidate alike, whatever its connection is for, refusing with [`NO_GROUP`] a chain that fits
+//! no group and with [`BLOCKED`] a peer whose path holds a blocked key.
 
 use std::collections::BTreeSet;
 use std::fmt;
 use std::sync::{Arc, Mutex, PoisonError, RwLock, RwLockReadGuard, Weak};
 
+pub use crate::admission::GroupName;
+use crate::admission::{self, Admission, Candidate, Hold, OnVerdict, Verdict};
 use crate::chain::Chain;
 use crate::identity::PublicKey;
 
-/// The name the application gives one group of its whitelist. What a peer admitted in it may do is
-/// the application's to say: lynx only tells which group it is.
-#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Debug)]
-pub struct GroupName(pub u8);
+/// The code the lists refuse a chain that fits no group with (FR-006).
+pub const NO_GROUP: u16 = 1;
 
-impl fmt::Display for GroupName {
-    /// The group's number.
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        write!(f, "group {}", self.0)
-    }
-}
+/// The code the lists refuse a peer whose path holds a blocked key with (FR-006).
+pub const BLOCKED: u16 = 2;
 
 /// One group of a whitelist: an authority, the depth below it a chain may reach it from, and its name.
 #[derive(Clone, Debug)]
@@ -163,17 +163,15 @@ impl State {
     }
 }
 
-/// What a change of the lists did to one open connection.
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub(crate) enum Verdict {
-    /// The lists no longer admit its peer, for this reason: the connection is to end.
-    Revoked(Refused),
-    /// Its peer is now in this group.
-    Regrouped(GroupName),
+/// The policy's refusal of the lists' `refused`: its code — [`NO_GROUP`] or [`BLOCKED`] — and the
+/// lists' own words.
+fn refusal(refused: &Refused) -> admission::Refused {
+    let code = match refused {
+        Refused::NoGroup => NO_GROUP,
+        Refused::Blocked { .. } => BLOCKED,
+    };
+    admission::Refused::new(code, refused.to_string())
 }
-
-/// What a connection does with a verdict on it.
-pub(crate) type OnVerdict = Box<dyn Fn(Verdict) + Send + Sync>;
 
 /// One open connection under the lists: the key its peer proved and the chain it presented, the group it
 /// was admitted in — none once revoked, for good —, and what it does with a verdict.
@@ -198,7 +196,7 @@ impl Watch {
         match state.admit(&self.leaf, &self.chain) {
             Err(refused) => {
                 *group = None;
-                (self.on)(Verdict::Revoked(refused));
+                (self.on)(Verdict::Revoked(refusal(&refused)));
             }
             Ok(now) if now != was => {
                 *group = Some(now);
@@ -209,12 +207,6 @@ impl Watch {
     }
 }
 
-/// A connection's hold on its place among the watched: while it is kept, every change of the lists
-/// judges the connection again; once dropped, none does.
-pub(crate) struct Watched {
-    /// The watch the lists hold weakly.
-    _watch: Arc<Watch>,
-}
 
 /// What the lists share between their handles.
 struct Shared {
@@ -287,21 +279,31 @@ impl Lists {
     }
 
     /// The group the lists, as they are now, admit the peer that proved `leaf` and presented `chain`
-    /// in, or why not.
-    pub fn admit(&self, leaf: &PublicKey, chain: &Chain) -> Result<GroupName, Refused> {
+    /// in, or why not — a judgement of the moment, which follows no connection.
+    pub fn judge(&self, leaf: &PublicKey, chain: &Chain) -> Result<GroupName, Refused> {
         self.state().admit(leaf, chain)
     }
 
     /// Admits the connection whose peer proved `leaf` and presented `chain`, under the lists as they
-    /// are, and watches it: the group it is admitted in, and the hold that keeps it judged at every
-    /// change, which calls `on` with each verdict.
-    pub(crate) fn watch(&self, leaf: PublicKey, chain: Chain, on: OnVerdict) -> Result<(Watched, GroupName), Refused> {
+    /// are, and watches it: the group it is admitted in, and the watch that keeps it judged at every
+    /// change, calling `on` with each verdict, for as long as it is kept.
+    fn watch(&self, leaf: PublicKey, chain: Chain, on: OnVerdict) -> Result<(Arc<Watch>, GroupName), Refused> {
         let mut watches = self.0.watches.lock().unwrap_or_else(PoisonError::into_inner);
         let group = self.state().admit(&leaf, &chain)?;
         let watch = Arc::new(Watch { leaf, chain, group: Mutex::new(Some(group)), on });
         watches.retain(|watch| watch.strong_count() > 0);
         watches.push(Arc::downgrade(&watch));
-        Ok((Watched { _watch: watch }, group))
+        Ok((watch, group))
+    }
+}
+
+impl Admission for Lists {
+    /// The lists as the default admission policy (FR-006): the candidate judged as FR-001 and FR-002
+    /// say, whatever its connection is for, and watched at every change of the lists while the hold is
+    /// kept (FR-003).
+    fn admit(&self, candidate: &Candidate, on: OnVerdict) -> Result<(GroupName, Hold), admission::Refused> {
+        let (watch, group) = self.watch(candidate.key(), candidate.chain().clone(), on).map_err(|refused| refusal(&refused))?;
+        Ok((group, Hold::new(watch)))
     }
 }
 

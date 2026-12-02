@@ -4,13 +4,14 @@
 //! A node has one [`Endpoint`]: one UDP port, from which it dials peers by their key and accepts them,
 //! on iroh's protocol. Every [`Connection`] is QUIC whose handshake is mutual TLS 1.3 with raw public
 //! keys and lynx's profile ([`crate::tls`]); right after it, each end sends its chain and judges the
-//! other's by its lists and its own check, and only then is the connection handed to the application.
+//! other's through the admission policy the application gave (`crate::admission`), and only then is
+//! the connection handed to the application.
 //! It carries tagged [`Stream`]s of whole messages and unreliable datagrams, until silence, a close or a
 //! revocation ends it — and the application learns which ([`Ended`]). A peer is dialed by its key, at
 //! the IP addresses and ports given — always both — or at those the public table finds.
 //!
-//! The endpoint publishes what happens as [`Event`]s, and judges every open connection again when the
-//! lists change: the one no longer admitted is closed as revoked.
+//! The endpoint publishes what happens as [`Event`]s, and follows the policy's later verdicts on every open
+//! connection: the one no longer admitted is closed as revoked.
 
 mod admit;
 mod endpoint;
@@ -34,14 +35,13 @@ use iroh::endpoint::{Connection as Quic, ConnectionError, VarInt};
 use tokio::sync::{broadcast, watch};
 
 pub use crate::tls::{Credentials, Side};
-pub use admit::Check;
 pub use endpoint::Endpoint;
 pub use error::{At, Error, Garbled, Op, Refusal};
 pub use stream::{Receiver, Sender, Stream};
 
 use crate::chain::Chain;
 use crate::identity::{NodeId, Prefix, PublicKey};
-use crate::lists::{GroupName, Refused, Verdict, Watched};
+use crate::admission::{GroupName, Hold, Refused, Verdict};
 
 /// The code a connection is closed with when the application's handles are all gone without closing
 /// it: a normal end.
@@ -63,7 +63,7 @@ pub struct Peer {
     key: PublicKey,
     /// The chain it presented, its own link first.
     chain: Chain,
-    /// The group the lists admitted it in when it opened.
+    /// The group the policy admitted it in when it opened.
     group: GroupName,
     /// The octet the endpoint names addresses and subnets under.
     prefix: Prefix,
@@ -100,7 +100,7 @@ impl Peer {
         self.key.id().subnet().network(self.prefix)
     }
 
-    /// The group the lists admitted it in when the connection opened ([`Connection::groups`] follows
+    /// The group the policy admitted it in when the connection opened ([`Connection::groups`] follows
     /// later changes).
     pub fn group(&self) -> GroupName {
         self.group
@@ -108,7 +108,7 @@ impl Peer {
 }
 
 /// How a connection ended (FR-014).
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Ended {
     /// Nothing arrived for the idle time.
     Silent,
@@ -121,7 +121,7 @@ pub enum Ended {
     },
     /// The handshake, the path or the protocol failed, or the endpoint closed it for a fault of its own.
     Failed,
-    /// Closed by this end because the lists, changed, no longer admit the peer, for this reason.
+    /// Closed by this end because the admission policy no longer admits the peer, for this reason.
     Revoked {
         /// Why.
         refused: Refused,
@@ -145,7 +145,7 @@ pub enum Event {
         /// How it ended.
         ended: Ended,
     },
-    /// The lists moved a connected peer to another group.
+    /// The admission policy moved a connected peer to another group.
     GroupChanged {
         /// The peer.
         id: NodeId,
@@ -189,12 +189,12 @@ impl Events {
     }
 }
 
-/// What the lists said of one connection since it opened: the group its peer is in now, and — once they
-/// no longer admit it — why, the connection then closed with the endpoint's code for a revocation.
+/// What the policy said of one connection since it opened: the group its peer is in now, and — once it
+/// no longer admits it — why, the connection then closed with the endpoint's code for a revocation.
 pub(crate) struct Judged {
     /// The group, followed.
     group: watch::Sender<GroupName>,
-    /// Why the lists revoked it, when they did.
+    /// Why the policy revoked it, when it did.
     revoked: Mutex<Option<Refused>>,
     /// The connection.
     quic: Quic,
@@ -203,12 +203,12 @@ pub(crate) struct Judged {
 }
 
 impl Judged {
-    /// What `quic`, whose peer the lists admitted in `group`, is told.
+    /// What `quic`, whose peer the policy admitted in `group`, is told.
     pub(crate) fn new(group: GroupName, quic: Quic) -> Judged {
         Judged { group: watch::Sender::new(group), revoked: Mutex::new(None), quic, events: Mutex::new(None) }
     }
 
-    /// Takes in a verdict of the lists: a new group, said to whoever follows the connection's groups; or
+    /// Takes in a verdict of the policy: a new group, said to whoever follows the connection's groups; or
     /// a revocation, which closes the connection unless it ended already.
     pub(crate) fn hear(&self, verdict: Verdict) {
         match verdict {
@@ -228,9 +228,9 @@ impl Judged {
         }
     }
 
-    /// Why the lists revoked the connection, when they did.
+    /// Why the policy revoked the connection, when it did.
     fn revoked(&self) -> Option<Refused> {
-        *self.revoked.lock().unwrap_or_else(PoisonError::into_inner)
+        self.revoked.lock().unwrap_or_else(PoisonError::into_inner).clone()
     }
 
     /// Sends the connection's group changes, from now on, to `events`, naming the peer `id`.
@@ -239,7 +239,7 @@ impl Judged {
     }
 }
 
-/// The group a connection's peer is in, followed as the lists change it.
+/// The group a connection's peer is in, followed as the policy changes it.
 pub struct Groups(watch::Receiver<GroupName>);
 
 impl Groups {
@@ -248,7 +248,7 @@ impl Groups {
         *self.0.borrow()
     }
 
-    /// Waits until the lists move the peer to another group, and says which; once the connection has
+    /// Waits until the policy moves the peer to another group, and says which; once the connection has
     /// gone, waits for ever.
     pub async fn changed(&mut self) -> GroupName {
         match self.0.changed().await {
@@ -347,7 +347,7 @@ struct Link {
     at: At,
     /// Who closed it on this end.
     closing: Mutex<Option<Closing>>,
-    /// What the lists said of it.
+    /// What the policy said of it.
     judged: Arc<Judged>,
 }
 
@@ -419,8 +419,8 @@ struct Live {
     opening: Duration,
     /// The connection's place on the endpoint.
     _place: Place,
-    /// The hold that keeps it judged by the lists.
-    _watched: Watched,
+    /// What the policy keeps while it follows the connection.
+    _hold: Hold,
 }
 
 impl Drop for Live {
@@ -459,11 +459,11 @@ impl Connection {
     /// The connection `opened` as `at`, holding `place`.
     fn new(opened: admit::Opened, at: At, message: usize, opening: Duration, place: Place) -> Connection {
         let link = Arc::new(Link { quic: opened.quic, at, closing: Mutex::new(None), judged: opened.judged });
-        let live = Live { link, peer: opened.peer, version: opened.version, message, opening, _place: place, _watched: opened.watched };
+        let live = Live { link, peer: opened.peer, version: opened.version, message, opening, _place: place, _hold: opened.hold };
         Connection { live: Arc::new(live) }
     }
 
-    /// The group of the whitelist the peer is in now, and every change of it the lists make while the
+    /// The group the policy admitted the peer in, and every change of it the policy makes while the
     /// connection is open.
     pub fn groups(&self) -> Groups {
         Groups(self.live.link.judged.group.subscribe())

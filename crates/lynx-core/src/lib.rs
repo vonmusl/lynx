@@ -12,6 +12,7 @@
 //! ([`config`]), its key and its chain, made externally, and the generator every random byte comes from
 //! ([`random`]).
 
+pub mod admission;
 pub mod chain;
 pub mod config;
 pub mod identity;

@@ -4,11 +4,12 @@
 
 ## Purpose and Scope
 
-Who may connect is decided by two plain lists the application gives: a **whitelist** of groups, each an
-authority and a depth below it, and a **blacklist** of keys. A peer is admitted into the first group
-its proven chain fits, and refused when any key on its proven path is blocked. Both lists can change
-while connections are open, and every open connection is judged again at once. lynx only holds and
-enforces the lists: sourcing them, and sourcing them securely, is the application's job.
+Who may connect is decided by the admission policy the application plugs in (`specs/004-transport`).
+lynx ships one, its default, made of two plain lists the application gives: a **whitelist** of
+groups, each an authority and a depth below it, and a **blacklist** of keys. A peer is admitted into
+the first group its proven chain fits, and refused when any key on its proven path is blocked. Both
+lists can change while connections are open, and every open connection is judged again at once. lynx
+only holds and enforces the lists: sourcing them, and sourcing them securely, is the application's job.
 
 **In scope**: the whitelist and its groups; the blacklist; judging a proven peer against both; judging
 open connections again when either changes.
@@ -91,6 +92,10 @@ closed as revoked, and a new dial refused.
   - **Test**: no test
 - **FR-005** `[implemented]` — The system MUST report every failure of this domain as a typed error of its module that says the operation — judge, change —, the peer and the reason, with the cause underneath.
   - **Standard**: [NIST-800-53] SI-11 (clause not verified)
+  - **Code**: `crates/lynx-core/src/lists/mod.rs`
+  - **Test**: `crates/lynx-core/src/lists/tests.rs`
+- **FR-006** `[implemented]` — The system MUST offer the whitelist and the blacklist together as an admission policy (`specs/004-transport`, FR-028): judging a candidate as FR-001 and FR-002 say, whatever its use, refusing with code 1 a chain that fits no group and with code 2 a peer whose path holds a blocked key; and revoking or moving the peer of an open connection as FR-003 says.
+  - **Standard**: —
   - **Code**: `crates/lynx-core/src/lists/mod.rs`
   - **Test**: `crates/lynx-core/src/lists/tests.rs`
 
