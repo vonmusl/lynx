@@ -22,11 +22,12 @@ specifications 004, 001 and 005. `[P]` marks a task that touches files no other 
 
 - [ ] T007 `config/mod.rs`: `Options::key_exchanges`, `Options::cipher_suites`, the defaults, the refusals; `config/toml.rs`: `[endpoint.crypto]`; `config/tests.rs`
 - [ ] T008 `transport/endpoint.rs`: the peers' provider from the options, and the servers' provider (FR-034)
-- [ ] T008b `patches/iroh-1.5.0/0003-ca-crypto-provider.patch`: `Builder::ca_crypto_provider`, applied by `scripts/patched.sh`; the SHA256 file unchanged (R6)
+- [X] T008b `patches/iroh-1.5.0/0003-ca-crypto-provider.patch`: `Builder::ca_crypto_provider`, applied by `scripts/patched.sh`; the SHA256 file unchanged (R6)
+- [X] T008c `patches/rustls-0.23.46/0001-server-group-order.patch` and `patches/iroh-1.5.0/0004-server-order.patch`: the accepting end's order decides the group and the suite; `[patch.crates-io]` takes rustls (R6)
 
 ## Phase 5 — Tests on loopback
 
-- [ ] T009 `transport/tests.rs`: a connection under every built-in key exchange and every built-in suite; peers with no group or suite in common refused; the test's own key exchange and suite carrying a connection; the handshake's randoms still drawn from the interface
+- [ ] T009 `transport/tests.rs`: a connection under every built-in key exchange and every built-in suite; peers with no group or suite in common refused; the accepting end's first choice agreed over the dialer's; the test's own key exchange and suite carrying a connection; the handshake's randoms still drawn from the interface
 
 ## Phase 6 — Polish
 

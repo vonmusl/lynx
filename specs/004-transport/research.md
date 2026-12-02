@@ -91,9 +91,11 @@ themselves stay off until their own feature; the servers' profile is in place fo
 may narrow the servers' profile at the cost of that compatibility. Negotiation is safe: TLS 1.3's
 signed transcript keeps anyone in between from steering it lower.
 
-**Who chooses**: in TLS 1.3 the accepting end chooses. rustls's server takes the dialer's order for
-the key exchange always, and for the suite unless told to use its own. So between lynx nodes, and in
-every connection lynx dials, the dialer's order — post-quantum first — decides: X25519MLKEM768 is
-agreed wherever both ends have it. Only a peer that itself ranks X25519 first would get X25519 from a
-lynx node; imposing the accepting end's order on the key exchange would take a patch to rustls,
-which this feature does not make.
+**Who chooses**: in TLS 1.3 the accepting end chooses. rustls 0.23.46's server takes the dialer's
+order for the key exchange always, and for the suite unless `ignore_client_order` is set; a dialer
+ranking X25519 first would get X25519 from a lynx node even though the node ranks X25519MLKEM768 first.
+The maintainer's requirement: an accepting lynx node serves ML-KEM first, X25519 after. So two patches
+more: one to rustls, extending `ignore_client_order` to the key exchange group — the server agrees the
+first group in its own order that the client offered, a HelloRetryRequest when the client sent no
+share for it —, and one to iroh, setting `ignore_client_order` on the endpoint's server side. A dialing
+lynx node sends shares for X25519MLKEM768 and X25519 at once, so between lynx nodes no retry is needed.

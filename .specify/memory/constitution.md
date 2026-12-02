@@ -148,11 +148,12 @@ not touch identity. The default profile:
 - **The strongest first, and negotiated.** An endpoint offers exactly what it is configured to offer,
   in its order of preference — post-quantum key exchanges always before classical ones, and ciphers of
   256-bit keys alone by default —, and TLS 1.3 agrees the first both ends support, a choice its
-  signed transcript keeps anyone in between from lowering. Between two lynx nodes that is always the
-  post-quantum hybrid and ChaCha20-Poly1305; what comes after them in the default only serves a peer
-  that has nothing better, and is never chosen over them. Between constructions, lynx's default ranks
-  the stronger first, even when it costs a dependency or some performance. There is no RSA and no TLS
-  before 1.3, ever.
+  signed transcript keeps anyone in between from lowering. The accepting end agrees in its own order,
+  not the dialer's, so a node prefers what it ranks first whichever end dials. Between two lynx nodes
+  that is always the post-quantum hybrid and ChaCha20-Poly1305; what comes after them in the default
+  only serves a peer that has nothing better, and is never chosen over them. Between constructions,
+  lynx's default ranks the stronger first, even when it costs a dependency or some performance. There
+  is no RSA and no TLS before 1.3, ever.
 - **Bernstein's primitives, where the choice is free.** Where two constructions are equally sound, a
   primitive of Daniel J. Bernstein's wins: the public record supports that trust — a generator designed
   by the NSA and standardized by NIST carried a back door ([LIT-DUAL-EC]), and NIST's curves grow from

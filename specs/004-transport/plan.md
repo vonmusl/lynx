@@ -44,6 +44,7 @@ Asked of the maintainer, and answered.
 | — | The default cipher suite | ChaCha20-Poly1305 |
 | — | Stock iroh relays | Compatible by default — the TLS to the transport's servers has its own profile, overridable |
 | — | Several suites and groups | The defaults list several, in order, post-quantum first; TLS agrees the best both ends support; the user overrides any list in the configuration |
+| — | The accepting end's order | It decides: a lynx node serves ML-KEM first, X25519 after, whatever the dialer ranks first (patches to rustls and iroh) |
 | — | AES-128-GCM | Out of every default — too weak to the maintainer's taste —, an explicit choice only; QUIC's Initial packets keep it, as RFC 9001 fixes |
 
 ## Technical Context
@@ -112,6 +113,7 @@ suite of the test's own, plugged in through the traits, carrying a connection.
 
 ```text
 Cargo.toml, crates/lynx-core/Cargo.toml        # rustls and iroh on aws-lc-rs
+patches/iroh-1.5.0/0003-*, 0004-*, patches/rustls-0.23.46/   # the servers' provider; the accepting end's order
 crates/lynx-core/src/tls/mod.rs                # the provider from a profile; KeyExchange, CipherSuite
 crates/lynx-core/src/tls/custom.rs             # the traits of an application's own, and their adapters
 crates/lynx-core/src/tls/kx.rs                 # lynx's sntrup761 + X25519, now an option
