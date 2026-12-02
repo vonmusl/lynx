@@ -27,10 +27,10 @@ specifications 004, 001 and 005. `[P]` marks a task that touches files no other 
 
 ## Phase 5 — Tests on loopback
 
-- [ ] T009 `transport/tests.rs`: a connection under every built-in key exchange and every built-in suite; peers with no group or suite in common refused; the accepting end's first choice agreed over the dialer's; the test's own key exchange and suite carrying a connection; the handshake's randoms still drawn from the interface
+- [X] T009 `transport/tests.rs`: a connection under every built-in key exchange and every built-in suite; peers with no group or suite in common refused; the accepting end's first choice agreed over the dialer's; the test's own key exchange and suite carrying a connection; the handshake's randoms still drawn from the interface
 
 ## Phase 6 — Polish
 
 - [X] T010 `docs/tls.md`, `docs/config.md`, `README.md`, `AGENTS.md`
-- [ ] T011 Specifications: the eight requirements `[implemented]` with their code and test paths, their rows out of `specs/deviations.md`, in the same commit
+- [X] T011 Specifications: the nine requirements `[implemented]` with their code and test paths, their rows out of `specs/deviations.md`, in the same commit
 - [ ] T012 `mise run test`, `mise run lint`, `mise run clippy`; the leak check; podman cleanup

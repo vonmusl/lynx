@@ -1,9 +1,9 @@
 # Implementation Plan: Pluggable cryptography, ML-KEM by default
 
-**Branch**: `feature/011-pluggable-crypto` | **Specification**: [004-transport](spec.md), with [001-keys-and-identity](../001-keys-and-identity/spec.md) and [005-configuration](../005-configuration/spec.md)
+**Branch**: `feature/011-pluggable-crypto` | **Specification**: [004-transport](../../spec.md), with [001-keys-and-identity](../../../001-keys-and-identity/spec.md) and [005-configuration](../../../005-configuration/spec.md)
 
-**Input**: the eight `[pending]` requirements of `specs/deviations.md` — 004 FR-002, FR-018,
-FR-031 to FR-033; 001 FR-001; 005 FR-001, FR-003
+**Input**: the nine `[pending]` requirements of `specs/deviations.md` — 004 FR-002, FR-018,
+FR-031 to FR-034; 001 FR-001; 005 FR-001, FR-003
 
 ## Summary
 
@@ -95,7 +95,7 @@ suite of the test's own, plugged in through the traits, carrying a connection.
 
 | Specification | Requirement | What the code does today | Does this plan fix it? |
 |---|---|---|---|
-| 001, 004, 005 | the eight rows of `specs/deviations.md` | one fixed profile on ring | yes — they are this feature's requirements |
+| 001, 004, 005 | the nine rows of `specs/deviations.md` | one fixed profile on ring | yes — they are this feature's requirements |
 
 ## Standards Deviations Found
 
@@ -105,7 +105,7 @@ suite of the test's own, plugged in through the traits, carrying a connection.
 
 | Specification | Requirement | Change |
 |---|---|---|
-| `specs/004-transport/spec.md` | FR-002, FR-018, FR-031, FR-032, FR-033 | `[pending]` → `[implemented]` |
+| `specs/004-transport/spec.md` | FR-002, FR-018, FR-031 to FR-034 | `[pending]` → `[implemented]` |
 | `specs/001-keys-and-identity/spec.md` | FR-001 | `[pending]` → `[implemented]` |
 | `specs/005-configuration/spec.md` | FR-001, FR-003 | `[pending]` → `[implemented]` |
 

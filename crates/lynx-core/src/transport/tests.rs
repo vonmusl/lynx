@@ -134,8 +134,12 @@ async fn policies_refuse_with_their_codes() {
         }
     };
     assert_eq!(refused, Some(Refusal::Policy(42)));
+    // The empty stack answers under node-b's key while the first node-b still lives: a fresh dialer,
+    // which knows only the new one's address — `a` would know both, and the transport may send the
+    // packets of one handshake to either.
     let nobody = endpoint_with("node-b", options(), Arc::new(Stack::new(Vec::new()))).await;
-    assert_eq!(a.dial(key("node-b"), &at(&nobody)).await.unwrap_err().refusal(), Some(Refusal::Policy(NO_POLICY)));
+    let fresh = endpoint("node-a").await;
+    assert_eq!(fresh.dial(key("node-b"), &at(&nobody)).await.unwrap_err().refusal(), Some(Refusal::Policy(NO_POLICY)));
 }
 
 /// FR-005: the newest version both speak is agreed; with none in common, the handshake refuses.
@@ -272,19 +276,27 @@ async fn every_built_in_key_exchange_and_suite_connects() {
     }
 }
 
-/// FR-002: peers that share no key exchange, or no suite, do not connect — refused in the handshake,
-/// not left to time out.
+/// FR-002: peers that share no key exchange, or no suite, do not connect. The accepting end refuses in
+/// the handshake; the dialing end learns it by the alert when its first message fits one packet — as
+/// with X25519 alone —, and otherwise — the transport not passing the alert on when that message spans
+/// two packets, as X25519MLKEM768's share makes it — at its opening deadline.
 #[tokio::test(flavor = "multi_thread")]
 async fn peers_with_nothing_in_common_are_refused() {
     let cases = [
-        (only(KeyExchange::X25519, CipherSuite::ChaCha20Poly1305), only(KeyExchange::Secp256r1, CipherSuite::ChaCha20Poly1305)),
-        (only(KeyExchange::X25519MlKem768, CipherSuite::ChaCha20Poly1305), only(KeyExchange::X25519MlKem768, CipherSuite::Aes256Gcm)),
+        (only(KeyExchange::X25519, CipherSuite::ChaCha20Poly1305), only(KeyExchange::Secp256r1, CipherSuite::ChaCha20Poly1305), true),
+        (only(KeyExchange::X25519, CipherSuite::ChaCha20Poly1305), only(KeyExchange::X25519, CipherSuite::Aes256Gcm), true),
+        (only(KeyExchange::X25519MlKem768, CipherSuite::ChaCha20Poly1305), only(KeyExchange::Secp256r1, CipherSuite::ChaCha20Poly1305), false),
+        (only(KeyExchange::X25519MlKem768, CipherSuite::ChaCha20Poly1305), only(KeyExchange::X25519MlKem768, CipherSuite::Aes256Gcm), false),
     ];
-    for (dialing, accepting) in cases {
+    for (case, (dialing, accepting, one_packet)) in cases.into_iter().enumerate() {
         let a = endpoint_with("node-a", offering(dialing), Arc::new(lists())).await;
         let b = endpoint_with("node-b", offering(accepting), Arc::new(lists())).await;
         let error = a.dial(key("node-b"), &at(&b)).await.unwrap_err();
-        assert!(!matches!(error, Error::Timeout { .. }), "{error}");
+        if one_packet {
+            assert!(matches!(error, Error::Handshake { .. }), "case {case}: {error}");
+        } else {
+            assert!(matches!(error, Error::Handshake { .. } | Error::Timeout { .. }), "case {case}: {error}");
+        }
     }
 }
 

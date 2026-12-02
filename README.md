@@ -121,7 +121,7 @@
 
 🎛️ Everything else is yours. Rank any TLS 1.3 key exchange or cipher suite AWS-LC has — lynx's own sntrup761 hybrid too — in a config file or in code. Or plug in your own, written with whatever code you trust, through two small traits. Relays and the like get a list of their own, in their own standard, so stock iroh relays just work: they carry nothing but what's already encrypted end to end.
 
-> ⚠️ Not every implementation lynx uses has had a public security audit — the sntrup761 option and its combiner, the BLAKE3 implementation the lookup's filters use, and iroh and its QUIC stack among them; AWS-LC draws its own key shares, not from the generator you hand lynx; and lynx carries five small patches of its own, to iroh, iroh-relay and rustls, kept in the open under `patches/`. Each one is written down, with its safeguard and its way out, in the *Accepted Deviations* of the specification that uses it. I'd rather tell you than pretend.
+> ⚠️ Not every implementation lynx uses has had a public security audit — the sntrup761 option and its combiner, the BLAKE3 implementation the lookup's filters use, and iroh and its QUIC stack among them; AWS-LC draws its own key shares, not from the generator you hand lynx; and lynx carries six small patches of its own, to iroh, iroh-relay and rustls, kept in the open under `patches/`. Each one is written down, with its safeguard and its way out, in the *Accepted Deviations* of the specification that uses it. I'd rather tell you than pretend.
 
 ---
 

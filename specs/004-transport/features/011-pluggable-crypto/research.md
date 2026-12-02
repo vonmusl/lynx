@@ -100,3 +100,16 @@ more: one to rustls, extending `ignore_client_order` to the key exchange group �
 first group in its own order that the client offered, a HelloRetryRequest when the client sent no
 share for it —, and one to iroh, setting `ignore_client_order` on the endpoint's server side. A dialing
 lynx node sends shares for X25519MLKEM768 and X25519 at once, so between lynx nodes no retry is needed.
+
+## R7 — A refusal the dialer learns late
+
+**Facts**: found by the tests of this feature. When the accepting end refuses in the handshake — no key
+exchange or suite in common, or no version in common (FR-005) — the dialer learns it from the alert at
+once if its ClientHello fits one Initial packet, and only at its opening deadline if the ClientHello
+spans two. X25519MLKEM768's share (1216 bytes) always makes it span two, as sntrup761's did. Two live
+endpoints sharing one key, which the tests set up once, can also see one handshake's two packets sent
+to both, so that neither completes; real nodes never share a key.
+
+**Decision**: the accepting end still refuses in the handshake, and no connection opens; the dialer's
+error is a timeout instead of the alert. The tests accept either where the ClientHello spans two
+packets. The cause lies in the transport, to be raised upstream with the version case found in 007.
