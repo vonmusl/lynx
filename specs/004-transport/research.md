@@ -67,3 +67,26 @@ two entries under one number.
 **Decision**: the provider's random source stays the randomness interface — the handshake's random
 fields —, and so does lynx's sntrup761 group. The backend's groups generate their keys from AWS-LC's
 generator (AD-07). An application's own key exchange draws from whatever it chooses.
+
+## R6 — Stock iroh relays, and the servers' profile
+
+**Facts**: iroh takes one crypto provider for everything: its peer-to-peer TLS, its token key, and the
+Web PKI client it speaks to relays (over HTTPS and WebSocket), to their QUIC address discovery, and to
+DNS over HTTPS (`CaTlsConfig::client_config`). Stock iroh and iroh-relay build on ring by default: TLS
+1.3 suites AES-256-GCM, AES-128-GCM and ChaCha20-Poly1305 — ChaCha20-Poly1305 is supported —, and key
+exchanges X25519, secp256r1 and secp384r1 only: no ML-KEM. Built with `tls-aws-lc-rs`, iroh offers
+X25519MLKEM768 too, ranked last unless rustls's `prefer-post-quantum` is on. A relay's certificate is
+an ordinary Web PKI one, ECDSA or RSA.
+
+**Decision**: two profiles. Between peers, lynx's: X25519MLKEM768 then X25519, ChaCha20-Poly1305 then
+AES-256-GCM then AES-128-GCM, Ed25519 alone to check a peer. Toward the transport's servers, a profile
+apart: by default the backend's standard lists, X25519MLKEM768 first, then X25519, secp256r1,
+secp384r1, and the same three suites, ChaCha20-Poly1305 first, with every signature scheme the backend
+checks for the Web PKI — compatible with relays on ring and on aws-lc-rs. A third patch to iroh adds
+`Builder::ca_crypto_provider`, which the Web PKI client takes when given, the endpoint's provider
+otherwise. The randomness interface stays the source of both providers' handshake randoms. Relays
+themselves stay off until their own feature; the servers' profile is in place for them.
+
+**Rationale**: the maintainer's requirement — stock iroh relays work by default, and an application
+may narrow the servers' profile at the cost of that compatibility. Negotiation is safe: TLS 1.3's
+signed transcript keeps anyone in between from steering it lower.

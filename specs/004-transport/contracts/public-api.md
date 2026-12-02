@@ -45,19 +45,45 @@ pub trait CustomCipherSuite: Send + Sync + Debug {
 }
 ```
 
+## `tls` — profiles
+
+```rust
+pub struct Profile {
+    pub key_exchanges: Vec<KeyExchange>,   // in order of preference
+    pub cipher_suites: Vec<CipherSuite>,   // in order of preference
+}
+
+impl Profile {
+    /// Between peers: X25519MLKEM768, X25519; ChaCha20-Poly1305, AES-256-GCM, AES-128-GCM.
+    pub fn peers() -> Profile;
+    /// Toward the transport's servers: X25519MLKEM768, X25519, secp256r1, secp384r1;
+    /// ChaCha20-Poly1305, AES-256-GCM, AES-128-GCM — the backend's standard, post-quantum first.
+    pub fn servers() -> Profile;
+}
+```
+
 ## `config`
 
 ```rust
 pub struct Options {
     // …
-    pub key_exchanges: Vec<KeyExchange>,   // in order of preference; [X25519MlKem768] by default
-    pub cipher_suites: Vec<CipherSuite>,   // in order of preference; [ChaCha20Poly1305] by default
-    pub group: u16,                        // lynx's sntrup761 + X25519 group number; 0xFE31
+    pub peers: Profile,     // Profile::peers() by default
+    pub servers: Profile,   // Profile::servers() by default
+    pub group: u16,         // lynx's sntrup761 + X25519 group number; 0xFE31
 }
 ```
 
 ```toml
-[endpoint.crypto]
-key-exchanges = ["x25519-mlkem768"]   # also: secp256r1-mlkem768, mlkem768, mlkem1024, x25519, secp256r1, secp384r1, sntrup761-x25519
-cipher-suites = ["chacha20-poly1305"] # also: aes-256-gcm, aes-128-gcm
+[endpoint.crypto]                     # between peers
+key-exchanges = ["x25519-mlkem768", "x25519"]
+cipher-suites = ["chacha20-poly1305", "aes-256-gcm", "aes-128-gcm"]
+
+[endpoint.crypto.servers]             # toward relays, their address discovery, DNS over HTTPS
+key-exchanges = ["x25519-mlkem768", "x25519", "secp256r1", "secp384r1"]
+cipher-suites = ["chacha20-poly1305", "aes-256-gcm", "aes-128-gcm"]
+
+# key exchanges: x25519-mlkem768, secp256r1-mlkem768, mlkem768, mlkem1024, x25519, secp256r1,
+#                secp384r1, sntrup761-x25519; suites: chacha20-poly1305, aes-256-gcm, aes-128-gcm
 ```
+
+An application's own key exchange or suite goes in the structures: `KeyExchange::Custom(Arc::new(…))`.

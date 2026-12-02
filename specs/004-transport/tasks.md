@@ -21,7 +21,8 @@ specifications 004, 001 and 005. `[P]` marks a task that touches files no other 
 ## Phase 4 — The options (005 FR-001, FR-003)
 
 - [ ] T007 `config/mod.rs`: `Options::key_exchanges`, `Options::cipher_suites`, the defaults, the refusals; `config/toml.rs`: `[endpoint.crypto]`; `config/tests.rs`
-- [ ] T008 `transport/endpoint.rs`: the provider from the options
+- [ ] T008 `transport/endpoint.rs`: the peers' provider from the options, and the servers' provider (FR-034)
+- [ ] T008b `patches/iroh-1.5.0/0003-ca-crypto-provider.patch`: `Builder::ca_crypto_provider`, applied by `scripts/patched.sh`; the SHA256 file unchanged (R6)
 
 ## Phase 5 — Tests on loopback
 

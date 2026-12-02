@@ -8,12 +8,14 @@ FR-031 to FR-033; 001 FR-001; 005 FR-001, FR-003
 ## Summary
 
 lynx's TLS stops being one fixed profile. The default becomes X25519MLKEM768 — ML-KEM-768 and X25519
-together — with ChaCha20-Poly1305, both on AWS-LC through aws-lc-rs, which replaces ring as the TLS
+together, then X25519 — with ChaCha20-Poly1305, then AES-256-GCM, then AES-128-GCM, all on AWS-LC through aws-lc-rs, which replaces ring as the TLS
 backend. Every TLS 1.3 key exchange and cipher suite the backend implements, and lynx's own
 sntrup761 + X25519 hybrid, become choices an endpoint lists in its order of preference, from the
 option structures or TOML. And an application can plug in a key exchange and a cipher suite of its
 own, through two lynx traits, with any code and any generator it trusts. The proof of identity —
-Ed25519 raw public keys — stays fixed.
+Ed25519 raw public keys — stays fixed. The TLS spoken to the transport's servers gets a profile of its own,
+by default the backend's standard one with the Web PKI, so that stock iroh relays work (a third patch
+to iroh gives it its own provider).
 
 ## Philosophy and Goals
 
@@ -40,6 +42,8 @@ Asked of the maintainer, and answered.
 | Q5 | Constitution: Principle III redefined | Yes — 5.0.0, with the answers above |
 | — | Which backend for ML-KEM | aws-lc-rs (the maintainer: the most audited) |
 | — | The default cipher suite | ChaCha20-Poly1305 |
+| — | Stock iroh relays | Compatible by default — the TLS to the transport's servers has its own profile, overridable |
+| — | Several suites and groups | The defaults list several, in order, post-quantum and 256-bit first; TLS agrees the best both ends support |
 
 ## Technical Context
 
