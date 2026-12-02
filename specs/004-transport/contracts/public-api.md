@@ -4,16 +4,18 @@
 
 ```rust
 pub enum KeyExchange {
-    X25519MlKem768,            // the default; 0x11EC
+    X25519MlKem768,            // the default's first; 0x11EC
     Secp256r1MlKem768, MlKem768, MlKem1024,
-    X25519, Secp256r1, Secp384r1,
+    X25519,                    // the default's second
+    Secp256r1, Secp384r1,
     Sntrup761X25519,           // lynx's own, under Options::group (0xFE31 by default)
     Custom(Arc<dyn CustomKeyExchange>),
 }
 
 pub enum CipherSuite {
-    ChaCha20Poly1305,          // the default
-    Aes256Gcm, Aes128Gcm,
+    ChaCha20Poly1305,          // the default's first
+    Aes256Gcm,                 // the default's second
+    Aes128Gcm,                 // in no default
     Custom(Arc<dyn CustomCipherSuite>),
 }
 
@@ -25,7 +27,10 @@ pub trait CustomKeyExchange: Send + Sync + Debug {
     fn respond(&self, peer: &[u8]) -> Result<(Vec<u8>, Zeroizing<Vec<u8>>), CryptoError>; // default: start + complete
 }
 
-pub trait PendingExchange: Send {
+// KeyExchange and CipherSuite: from_word(&str), word() -> Option<&str>, number(); equal when the
+// same built-in or the very same Arc.
+
+pub trait PendingExchange: Send + Sync {
     fn share(&self) -> &[u8];
     fn complete(self: Box<Self>, peer: &[u8]) -> Result<Zeroizing<Vec<u8>>, CryptoError>;
 }
@@ -36,9 +41,8 @@ pub trait CustomCipherSuite: Send + Sync + Debug {
     fn suite(&self) -> u16;
     fn hash(&self) -> Hash;
     fn key_len(&self) -> usize;
-    fn tag_len(&self) -> usize;
-    fn seal(&self, key: &[u8], nonce: &[u8; 12], aad: &[u8], payload: &mut [u8]) -> Result<Vec<u8>, CryptoError>; // the tag
-    fn open(&self, key: &[u8], nonce: &[u8; 12], aad: &[u8], payload: &mut [u8], tag: &[u8]) -> Result<(), CryptoError>;
+    fn seal(&self, key: &[u8], nonce: &[u8; 12], aad: &[u8], payload: &mut [u8]) -> Result<[u8; 16], CryptoError>; // the tag
+    fn open(&self, key: &[u8], nonce: &[u8; 12], aad: &[u8], payload: &mut [u8], tag: &[u8; 16]) -> Result<(), CryptoError>;
     fn header_mask(&self, key: &[u8], sample: &[u8; 16]) -> Result<[u8; 5], CryptoError>;
     fn confidentiality_limit(&self) -> u64; // default: 2^23
     fn integrity_limit(&self) -> u64;       // default: 2^36

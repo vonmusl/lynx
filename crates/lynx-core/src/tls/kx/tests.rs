@@ -3,7 +3,7 @@
 
 use std::sync::Arc;
 
-use rustls::crypto::ring::kx_group::X25519;
+use rustls::crypto::aws_lc_rs::kx_group::X25519;
 use rustls::crypto::SupportedKxGroup;
 use rustls::{NamedGroup, PeerMisbehaved};
 use sntrup761::rand::rand_core::{Infallible, TryCryptoRng, TryRng};

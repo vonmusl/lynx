@@ -15,7 +15,7 @@ use std::time::Duration;
 
 use crate::identity::{Prefix, PublicKey};
 use crate::lists::Lists;
-use crate::tls::Credentials;
+use crate::tls::{CipherSuite, Credentials, Profile};
 
 /// The port an endpoint listens on by default. Only a fallback: every endpoint may listen
 /// on a port of its own, and the recommended practice is for each project built on lynx — or each node
@@ -150,7 +150,15 @@ pub struct Options {
     pub alpn: Vec<u8>,
     /// The versions of the protocol spoken, newest first, 1 to [`VERSIONS`]; `[1]` by default.
     pub versions: Vec<u16>,
-    /// The TLS group number of the hybrid key exchange; the private-use 0xFE31 by default.
+    /// What TLS offers between peers, each list in its order of preference: by default X25519MLKEM768
+    /// then X25519, ChaCha20-Poly1305 then AES-256-GCM ([`Profile::peers`]).
+    pub peers: Profile,
+    /// What TLS offers toward the transport's servers — relays, their address discovery, DNS over
+    /// HTTPS —: by default the backend's standard lists less AES-128-GCM, post-quantum first
+    /// ([`Profile::servers`]), so that stock servers work.
+    pub servers: Profile,
+    /// The TLS group number of lynx's own sntrup761 + X25519 hybrid, when a profile names it; the
+    /// private-use 0xFE31 by default.
     pub group: u16,
     /// The ceiling of one message on a stream; 4 MiB by default.
     pub message: usize,
@@ -186,6 +194,8 @@ impl Default for Options {
             listen: SocketAddr::new(Ipv6Addr::UNSPECIFIED.into(), DEFAULT_PORT),
             alpn: b"lynx".to_vec(),
             versions: vec![1],
+            peers: Profile::peers(),
+            servers: Profile::servers(),
             group: crate::tls::DEFAULT_GROUP,
             message: 4 * 1024 * 1024,
             connections: 64,
@@ -227,7 +237,49 @@ pub enum Error {
     },
 }
 
+/// The longest key a cipher suite may take, in bytes: what the TLS library holds.
+const LONGEST_KEY: usize = 32;
+
+/// Where the TOML form names the lists between peers: key exchanges, cipher suites.
+const PEERS_PATHS: (&str, &str) = ("endpoint.crypto.key-exchanges", "endpoint.crypto.cipher-suites");
+
+/// Where the TOML form names the lists toward the transport's servers.
+const SERVERS_PATHS: (&str, &str) = ("endpoint.crypto.servers.key-exchanges", "endpoint.crypto.servers.cipher-suites");
+
 impl Options {
+    /// Whether `profile`, its lists at `exchanges` and `suites`, offers something of each kind, names
+    /// each number once, and gives an application's suite a key the TLS library can hold (spec 005,
+    /// FR-002).
+    fn profile_validate(&self, (exchanges, suites): (&'static str, &'static str), profile: &Profile) -> Result<(), Error> {
+        let invalid = |path, value: String, reason| Err(Error::Invalid { path, value, reason });
+        let groups: Vec<u16> = profile.key_exchanges.iter().map(|kx| kx.number(self.group)).collect();
+        let numbers: Vec<u16> = profile.cipher_suites.iter().map(CipherSuite::number).collect();
+        if groups.is_empty() {
+            return invalid(exchanges, "[]".to_string(), "at least one key exchange");
+        }
+        if numbers.is_empty() {
+            return invalid(suites, "[]".to_string(), "at least one cipher suite");
+        }
+        for (at, number) in groups.iter().enumerate() {
+            if groups[..at].contains(number) {
+                return invalid(exchanges, format!("0x{number:04x}"), "a group number is named twice");
+            }
+        }
+        for (at, number) in numbers.iter().enumerate() {
+            if numbers[..at].contains(number) {
+                return invalid(suites, format!("0x{number:04x}"), "a suite number is named twice");
+            }
+        }
+        for suite in &profile.cipher_suites {
+            if let CipherSuite::Custom(own) = suite
+                && (own.key_len() == 0 || own.key_len() > LONGEST_KEY)
+            {
+                return invalid(suites, own.key_len().to_string(), "a key of 1 to 32 bytes");
+            }
+        }
+        Ok(())
+    }
+
     /// Whether the lookup's options are within their bounds, and the application's protocol is not the
     /// lookup's (spec 007).
     fn lookup_validate(&self) -> Result<(), Error> {
@@ -289,6 +341,8 @@ impl Options {
         if self.idle <= HEARTBEAT {
             return invalid("endpoint.timing.idle", format!("{:?}", self.idle), "longer than the transport's heartbeat of 5 s");
         }
+        self.profile_validate(PEERS_PATHS, &self.peers)?;
+        self.profile_validate(SERVERS_PATHS, &self.servers)?;
         for entry in &self.table.bootstrap {
             if entry.rsplit_once(':').is_none_or(|(host, port)| host.is_empty() || port.parse::<u16>().is_err()) {
                 return invalid("endpoint.table.bootstrap", entry.clone(), "a host and a port, as host:port");

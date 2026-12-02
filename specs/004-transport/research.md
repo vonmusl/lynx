@@ -54,13 +54,14 @@ are small enough to implement with any library.
 
 ## R4 — The options
 
-**Decision**: `Options::key_exchanges: Vec<KeyExchange>` and `Options::cipher_suites:
-Vec<CipherSuite>`, in order of preference — by default `[X25519MlKem768]` and `[ChaCha20Poly1305]` —;
-`Options::group` stays, the number of lynx's sntrup761 + X25519 when it is chosen. Each enum has a
-variant per built-in and a `Custom` one holding the application's `Arc`. TOML:
-`[endpoint.crypto] key-exchanges = ["x25519-mlkem768"]`, `cipher-suites = ["chacha20-poly1305"]`;
-the application's own are set in the structures only. A list is refused empty, with an entry twice, or
-two entries under one number.
+**Decision**: `Options::peers` and `Options::servers`, each a `Profile` of two lists in order of
+preference — `key_exchanges: Vec<KeyExchange>` and `cipher_suites: Vec<CipherSuite>` —, by default
+`Profile::peers()` and `Profile::servers()`; `Options::group` stays, the number of lynx's sntrup761 +
+X25519 when a profile names it. Each enum has a variant per built-in and a `Custom` one holding the
+application's `Arc`. TOML: `[endpoint.crypto]` and `[endpoint.crypto.servers]`, each with
+`key-exchanges` and `cipher-suites`; the application's own are set in the structures only. A list is
+refused empty or with two entries under one number, and an application's suite with a key the TLS
+library cannot hold (more than 32 bytes, or none).
 
 ## R5 — Randomness
 

@@ -12,7 +12,8 @@ use crate::config::{Options, Table};
 use crate::admission::{Admission, Judge, Refused, Stack, NO_POLICY};
 use crate::lists::{Blacklist, Group, GroupName, Lists, Whitelist, BLOCKED, NO_GROUP};
 use crate::random::SharedRandom;
-use crate::tls::tests::{counting, credentials, identity};
+use crate::tls::tests::{counting, credentials, identity, ByHandChaCha, ByHandX25519};
+use crate::tls::{CipherSuite, KeyExchange, Profile};
 
 /// The options of the tests: loopback, no table, no port mapping.
 fn options() -> Options {
@@ -49,7 +50,7 @@ async fn connect(dialing: &Endpoint, accepting: &Endpoint, name: &str) -> (Conne
 
 /// FR-001, FR-002, FR-009: two endpoints connect both ways on one port each, each seeing the other's
 /// proven key, identifier, group, and address and subnet under its own prefix — the default on one end,
-/// `02` on the other — over ChaCha20-Poly1305 alone, which the provider offers.
+/// `02` on the other — under the default profile.
 #[tokio::test(flavor = "multi_thread")]
 async fn two_endpoints_connect_both_ways() {
     let yggdrasil = Prefix::new(0x02).unwrap();
@@ -243,6 +244,96 @@ async fn the_handshake_draws_from_the_instances_generator() {
     let before = generator.0.load(Ordering::SeqCst);
     let _ = connect(&a, &b, "node-b").await;
     assert!(generator.0.load(Ordering::SeqCst) > before);
+}
+
+/// The tests' options, TLS offering `peers` between peers, and an opening short enough that a dial
+/// that cannot succeed ends soon.
+fn offering(peers: Profile) -> Options {
+    Options { peers, opening: Duration::from_secs(3), ..options() }
+}
+
+/// A profile of one key exchange and one suite.
+fn only(kx: KeyExchange, suite: CipherSuite) -> Profile {
+    Profile { key_exchanges: vec![kx], cipher_suites: vec![suite] }
+}
+
+/// FR-002, FR-031: two endpoints connect under every built-in key exchange — lynx's sntrup761 hybrid
+/// among them — and under every built-in suite, each the only one both ends offer.
+#[tokio::test(flavor = "multi_thread")]
+async fn every_built_in_key_exchange_and_suite_connects() {
+    let words = ["x25519-mlkem768", "secp256r1-mlkem768", "mlkem768", "mlkem1024", "x25519", "secp256r1", "secp384r1", "sntrup761-x25519"];
+    let mut profiles: Vec<Profile> = words.iter().map(|word| only(KeyExchange::from_word(word).unwrap(), CipherSuite::ChaCha20Poly1305)).collect();
+    profiles.extend(["chacha20-poly1305", "aes-256-gcm", "aes-128-gcm"].iter().map(|word| only(KeyExchange::X25519MlKem768, CipherSuite::from_word(word).unwrap())));
+    for profile in profiles {
+        let a = endpoint_with("node-a", offering(profile.clone()), Arc::new(lists())).await;
+        let b = endpoint_with("node-b", offering(profile.clone()), Arc::new(lists())).await;
+        let (to_b, _) = tokio::time::timeout(Duration::from_secs(10), connect(&a, &b, "node-b")).await.unwrap_or_else(|_| panic!("{profile:?}"));
+        assert_eq!(to_b.peer().public_key(), key("node-b"), "{profile:?}");
+    }
+}
+
+/// FR-002: peers that share no key exchange, or no suite, do not connect — refused in the handshake,
+/// not left to time out.
+#[tokio::test(flavor = "multi_thread")]
+async fn peers_with_nothing_in_common_are_refused() {
+    let cases = [
+        (only(KeyExchange::X25519, CipherSuite::ChaCha20Poly1305), only(KeyExchange::Secp256r1, CipherSuite::ChaCha20Poly1305)),
+        (only(KeyExchange::X25519MlKem768, CipherSuite::ChaCha20Poly1305), only(KeyExchange::X25519MlKem768, CipherSuite::Aes256Gcm)),
+    ];
+    for (dialing, accepting) in cases {
+        let a = endpoint_with("node-a", offering(dialing), Arc::new(lists())).await;
+        let b = endpoint_with("node-b", offering(accepting), Arc::new(lists())).await;
+        let error = a.dial(key("node-b"), &at(&b)).await.unwrap_err();
+        assert!(!matches!(error, Error::Timeout { .. }), "{error}");
+    }
+}
+
+/// FR-002 (004 AD-05): the accepting end agrees in its own order, not the dialer's — a dialer ranking
+/// X25519 first gets X25519MLKEM768 from an end that ranks it first, and a dialer ranking
+/// ChaCha20-Poly1305 first gets AES-256-GCM from an end that ranks that first.
+#[tokio::test(flavor = "multi_thread")]
+async fn the_accepting_ends_order_decides() {
+    let by_hand = Arc::new(ByHandX25519::default());
+    let dialing = Profile { key_exchanges: vec![KeyExchange::Custom(by_hand.clone()), KeyExchange::X25519MlKem768], cipher_suites: vec![CipherSuite::ChaCha20Poly1305] };
+    let a = endpoint_with("node-a", offering(dialing), Arc::new(lists())).await;
+    let b = endpoint_with("node-b", offering(Profile::peers()), Arc::new(lists())).await;
+    let _ = connect(&a, &b, "node-b").await;
+    assert!(by_hand.started.load(Ordering::SeqCst) >= 1, "the dialer offered X25519 first");
+    assert_eq!(by_hand.completed.load(Ordering::SeqCst), 0, "the accepting end agreed X25519, the dialer's first, over X25519MLKEM768, its own");
+
+    let chacha = Arc::new(ByHandChaCha::default());
+    let dialing = Profile { key_exchanges: vec![KeyExchange::X25519MlKem768], cipher_suites: vec![CipherSuite::Custom(chacha.clone()), CipherSuite::Aes256Gcm] };
+    let accepting = Profile { key_exchanges: vec![KeyExchange::X25519MlKem768], cipher_suites: vec![CipherSuite::Aes256Gcm, CipherSuite::ChaCha20Poly1305] };
+    let a = endpoint_with("node-a", offering(dialing), Arc::new(lists())).await;
+    let b = endpoint_with("node-b", offering(accepting), Arc::new(lists())).await;
+    let _ = connect(&a, &b, "node-b").await;
+    assert_eq!(chacha.sealed.load(Ordering::SeqCst), 0, "the accepting end agreed the dialer's first suite over its own");
+}
+
+/// FR-032, FR-033: an application's own key exchange and suite carry a connection — here X25519 and
+/// ChaCha20-Poly1305 by hand, under their numbers, against the built-in ones on the other end, which
+/// agree with them only if lynx's adapters build the nonces and the header protection as RFC 9001
+/// says —, on the dialing end and on the accepting one.
+#[tokio::test(flavor = "multi_thread")]
+async fn an_applications_own_key_exchange_and_suite_carry_a_connection() {
+    let kx = Arc::new(ByHandX25519::default());
+    let suite = Arc::new(ByHandChaCha::default());
+    let own = only(KeyExchange::Custom(kx.clone()), CipherSuite::Custom(suite.clone()));
+    let a = endpoint_with("node-a", offering(own), Arc::new(lists())).await;
+    let b = endpoint_with("node-b", offering(only(KeyExchange::X25519, CipherSuite::ChaCha20Poly1305)), Arc::new(lists())).await;
+    let (to_b, from_a) = connect(&a, &b, "node-b").await;
+    let mut stream = to_b.open(7).await.unwrap();
+    stream.send(&[b"by hand"]).await.unwrap();
+    stream.finish().unwrap();
+    let (_, mut accepted) = from_a.accept().await.unwrap();
+    assert_eq!(accepted.receive().await.unwrap().unwrap(), b"by hand");
+    assert_eq!(kx.completed.load(Ordering::SeqCst), 1);
+    let sealed = suite.sealed.load(Ordering::SeqCst);
+    assert!(sealed >= 1);
+    let (to_a, _) = connect(&b, &a, "node-a").await;
+    assert_eq!(to_a.peer().public_key(), key("node-a"));
+    assert_eq!(kx.completed.load(Ordering::SeqCst), 2);
+    assert!(suite.sealed.load(Ordering::SeqCst) > sealed);
 }
 
 /// FR-006 (004 AD-05): with lynx's settings, an endpoint keeps no ticket and hands none out, so a second

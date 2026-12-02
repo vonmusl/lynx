@@ -1,15 +1,30 @@
 # TLS
 
-**The one TLS profile every connection speaks: ChaCha20-Poly1305, the sntrup761 + X25519 hybrid, Ed25519, and the application's generator.**
+**What every connection speaks: the key exchanges and cipher suites an endpoint ranks, X25519MLKEM768 and ChaCha20-Poly1305 first, on AWS-LC; Ed25519 to prove who is who; the application's generator.**
 
 ---
 
 ## 💡 About
 
-🔒 `crates/lynx-core/src/tls/` builds one narrowed rustls provider on ring's primitives, which the transport takes for every TLS it speaks: the `TLS13_CHACHA20_POLY1305_SHA256` suite alone, the hybrid key exchange alone, Ed25519 alone to check a signature, and the application's generator for every random byte (spec 004, FR-002, FR-018). QUIC still protects its Initial packets with AES-128-GCM, as RFC 9001 fixes; lynx's patch to the transport takes that cipher apart from the suites, so it is never negotiated ([patches.md](patches.md)).
+🔒 `crates/lynx-core/src/tls/` builds the rustls providers the transport takes, on AWS-LC through aws-lc-rs (spec 004, FR-002, FR-018, FR-031 to FR-034). Between peers, a `Profile` names the key exchanges and the cipher suites an endpoint offers, each in its order of preference; TLS 1.3 agrees the first both ends support, and its signed transcript keeps anyone in between from steering it lower. The default (`Profile::peers`):
 
-⚛️ The hybrid group (`kx.rs`) is sntrup761 and X25519 together: the client's share is a fresh sntrup761 public key followed by a fresh X25519 one; the server encapsulates to the first and answers with the ciphertext and its own X25519 key; the session's secret is both secrets, one after the other, so reading a session takes breaking both. No number is registered for this hybrid, so it is configurable, the private-use `0xFE31` by default.
+| | First | Then |
+|---|---|---|
+| Key exchange | X25519MLKEM768 — ML-KEM-768 and X25519 together, the session secret depending on both | X25519, for a peer that has no post-quantum group |
+| Cipher suite | ChaCha20-Poly1305 | AES-256-GCM |
 
-🪪 The handshake proves raw Ed25519 keys (RFC 7250): no certificate travels in it. Which authority trusts the proven key is settled right after, by the chains each end sends ([transport.md](transport.md)). An end's `Credentials` are its identity key and its chain, whose leaf must be that key.
+Between two lynx nodes that is always X25519MLKEM768 and ChaCha20-Poly1305. AES-128-GCM is in no default: an explicit choice only. QUIC still protects its Initial packets with AES-128-GCM, as RFC 9001 fixes, whatever the suites; lynx's patch to the transport takes that cipher apart from them ([patches.md](patches.md)).
 
-♾️ TLS takes the provider's random source and its group as `'static`; since both depend on the instance, each distinct generator and group number is made once and kept for the life of the process.
+⚖️ The accepting end decides, in its own order: a lynx node serves ML-KEM first and X25519 after, whatever the dialer ranks first, and its suites likewise. rustls's server follows the dialer's order for the key exchange; lynx's patches to rustls and iroh make it follow the accepting end's. A dialing node sends shares for X25519MLKEM768 and X25519 in one ClientHello, so a peer with ML-KEM agrees it at once and one without agrees X25519, with no retry either way.
+
+🧰 Every list is the application's to change, in the structures or in TOML ([config.md](config.md)). `KeyExchange` holds every TLS 1.3 group the backend implements — X25519MLKEM768, SecP256r1MLKEM768, MLKEM768, MLKEM1024, X25519, secp256r1, secp384r1 —, lynx's own sntrup761 + X25519 hybrid (`kx.rs`, under a configurable private-use number, `0xFE31` by default), and `Custom`; `CipherSuite` holds ChaCha20-Poly1305, AES-256-GCM, AES-128-GCM and `Custom`.
+
+🔌 An application can plug in its own (`custom.rs`), with any code and any generator it trusts, through two traits that speak lynx's types alone. `CustomKeyExchange` names its group number, starts with a public share and completes with the peer's into a secret; a key encapsulation answers the dialer's share at once (`respond`). `CustomCipherSuite` names its suite number and the hash of its key schedule, seals and opens a QUIC packet in place under a key, a 12-byte nonce and the header, with a 16-byte tag, and gives the 5-byte header mask from a key and a 16-byte sample. lynx builds the nonces from the IV and the packet number, and applies the mask, as RFC 9001 says; the tests check that a suite and a key exchange written by hand this way agree on the wire with the built-in ones.
+
+🌍 Toward the transport's servers — relays, their address discovery, DNS over HTTPS — another profile applies (`Profile::servers`, FR-034): the backend's standard lists less AES-128-GCM, post-quantum first — X25519MLKEM768, X25519, secp256r1, secp384r1; ChaCha20-Poly1305, AES-256-GCM —, with every signature scheme the Web PKI uses. Stock iroh relays build on ring, with no ML-KEM: they agree X25519, and ChaCha20-Poly1305. That TLS carries only what two peers have already encrypted end to end, or questions that are public anyway; an application may narrow it, at the cost of stock servers.
+
+🪪 Whatever the profile, the handshake proves raw Ed25519 keys (RFC 7250), checked by Ed25519 alone: no certificate travels in it, and that part is never pluggable. Which authority trusts the proven key is settled right after, by the chains each end sends ([transport.md](transport.md)). An end's `Credentials` are its identity key and its chain, whose leaf must be that key.
+
+🎲 The handshake's random values come from the application's generator, and so do lynx's sntrup761 hybrid's keys. The backend's groups draw their key shares from AWS-LC's own generator (spec 004, AD-07); an application's own key exchange draws from whatever it chooses.
+
+♾️ TLS takes a provider's random source, groups and suites as `'static`; those that depend on the instance — its generator, its group number, an application's own — are made once each and kept for the life of the process.
