@@ -36,7 +36,7 @@
 
 🪙 **T2 · No trusted third party.** Satoshi Nakamoto's paper opened with a simple, radical promise: payments "sent directly from one party to another without going through a financial institution". Peer to peer, with no trusted third party, because the third party was the problem. I want the same for the oldest thing computers do — talking to each other. Nothing you don't control should stand between two of your machines, and what proves who a machine is should be mathematics, never somebody else's database.
 
-⛰️ **T3 · The network belongs to its owner.** Whoever holds a network's root key decides who joins it and who leaves it, and keeps their secrets and their data on their own ground. It's the idea behind [hyground](https://github.com/vonmusl/hyground-core), an earlier project of mine: a cloud in reverse — a computer on the ground beside you rather than one floating out of reach — and the high ground you take back by hosting your own life.
+⛰️ **T3 · The network belongs to its owner.** Call it digital sovereignty: whoever holds a network's root key decides who joins it and who leaves it, and keeps their secrets and their data on their own ground. It's the idea behind [hyground](https://github.com/vonmusl/hyground-core), an earlier project of mine: a cloud in reverse — a computer on the ground beside you rather than one floating out of reach — and the high ground you take back by hosting your own life.
 
 🐃 **T4 · Free as in freedom.** GNU taught a generation that software should be free as in free speech, not as in free beer: you can run it, study it, change it and share it, and nobody gets to take that back. lynx is free software in exactly that sense, and the license keeps it so. And you are free to leave: there is no account to close, because there never was one.
 
@@ -46,7 +46,7 @@
 
 🪶 **T7 · Direct and simple.** The shortest path between two computers is a straight line. Simple things should stay simple: a small core that does its few things well, and every choice that is yours to make — whom to trust, how to build on it — left to you.
 
-🛡️ **T8 · Secure without compromise, and honest.** Every connection proven and encrypted with the strongest means available, no weak fallbacks; as little as possible about you leaking to anyone; and whatever isn't protected said out loud. I'd rather tell you than pretend.
+🛡️ **T8 · Secure without compromise, and honest.** Every connection proven and encrypted with the strongest means available, no weak fallbacks. End-to-end encryption makes what passes uninspectable — nobody in between can read it —, and cryptographic identity makes every end unforgeable — nobody can pose as you or your machine. Together they are the strongest guard your digital sovereignty has. Beyond that, as little as possible about you leaks to anyone, and whatever isn't protected is said out loud. I'd rather tell you than pretend.
 
 ---
 
@@ -56,9 +56,9 @@
 
 🔗 **G1 · Every machine, one address away.** A stable IPv6 address from each machine's own key, through which any machine reaches any other, wherever both are. *Because of T1, T5, T6.*
 
-⚡ **G2 · Straight to the other end.** Connections go directly between two machines, encrypted end to end, with no server needed; where a relay is needed, it carries ciphertext and nothing else. This is where lynx takes another road from Yggdrasil: Yggdrasil carries packets through the mesh itself, multi-hop by design, which lets it reach places the internet doesn't; lynx's overlay only *finds* a machine, then gets out of the way, and your packets take the straight line, over QUIC, direct first. Same addresses, same freedom, a shorter road. *Because of T1, T2, T7.*
+⚡ **G2 · Straight to the other end.** Connections go directly between two machines, encrypted end to end, with no server needed; where a relay is needed, it carries ciphertext and nothing else. This is where lynx takes another road from Yggdrasil: Yggdrasil carries packets through the mesh itself, multi-hop by design, which lets it reach places the internet doesn't; lynx's overlay only *finds* a machine, then gets out of the way, and your packets take the straight line, over QUIC, direct first. Same addresses, same freedom, a shorter road. *Because of T1, T2, T7, T8.*
 
-📜 **G3 · Networks their owners run.** Machines get in by a chain of keys to the owner's root, judged by a policy the owner chooses, and can be thrown out at any moment — no password to guess, nothing to brute-force. *Because of T2, T3.*
+📜 **G3 · Networks their owners run.** Machines get in by a chain of keys to the owner's root, judged by a policy the owner chooses, and can be thrown out at any moment — no password to guess, nothing to brute-force. *Because of T2, T3, T8.*
 
 🔍 **G4 · Found by address alone.** Any machine of a network is found from its address, across a mesh of any size, with no center to ask. *Because of T1, T5, T6.*
 

@@ -20,9 +20,9 @@ What lynx believes. The README tells it in prose; these are its tenets.
 - **T2 — No trusted third party.** Nothing that its owner does not control stands between two
   machines, and what proves who a machine is, is mathematics, never someone else's database — as
   Satoshi Nakamoto's peer-to-peer cash did away with the institution between two parties.
-- **T3 — The network belongs to its owner.** Whoever holds a network's root decides who joins it and
-  who leaves it, and keeps their secrets and their data on their own ground: the cloud in reverse, and
-  the high ground taken back, as hyground put it.
+- **T3 — The network belongs to its owner.** Digital sovereignty: whoever holds a network's root
+  decides who joins it and who leaves it, and keeps their secrets and their data on their own ground —
+  the cloud in reverse, and the high ground taken back, as hyground put it.
 - **T4 — Free as in freedom.** The software is free to run, study, change and share, as GNU defines
   free software, and it stays so; and whoever uses it is free to leave, for there is no account to
   close.
@@ -35,8 +35,10 @@ What lynx believes. The README tells it in prose; these are its tenets.
 - **T7 — Direct and simple.** The shortest path between two computers is a straight line; simple
   things stay simple; the core holds the mechanisms, and the choices are left to whoever uses them.
 - **T8 — Secure without compromise, and honest.** Every connection proven and encrypted with the
-  strongest means available; as little as possible about anyone leaking; and whatever is not
-  protected said out loud, never hidden.
+  strongest means available: encrypted end to end, so that what passes is uninspectable by anyone in
+  between, and between cryptographic identities, so that neither end can be forged — the strongest
+  guard a user's digital sovereignty has; as little as possible about anyone leaking; and whatever is
+  not protected said out loud, never hidden.
 
 ## Goals
 
@@ -46,9 +48,9 @@ What lynx sets out to do, each because of the tenets it names.
   through which any machine reaches any other, wherever both are. *From T1, T5, T6.*
 - **G2 — Straight to the other end.** Connections that go directly between two machines, encrypted end
   to end, with no server needed; a relay, where one is needed, carries ciphertext and nothing else.
-  *From T1, T2, T7.*
+  *From T1, T2, T7, T8.*
 - **G3 — Networks their owners run.** Admission by a chain of keys to the owner's root, judged by a
-  policy the owner chooses, revocable at any moment. *From T2, T3.*
+  policy the owner chooses, revocable at any moment. *From T2, T3, T8.*
 - **G4 — Found by address alone.** Any machine of a network found from its address, across a mesh of
   any size, with no center to ask. *From T1, T5, T6.*
 - **G5 — A foundation, not a product.** A library of mechanisms with pluggable policies, free
@@ -72,7 +74,7 @@ Each tenet, the goals it motivates, and the principles that carry it into the sp
 | T5 No center, no hierarchy | G1, G4 | VII, VIII |
 | T6 Every machine its own address | G1, G4 | VII |
 | T7 Direct and simple | G2, G5 | I, VIII, IX, XI, XIII |
-| T8 Secure without compromise, and honest | G7 | II, III, IV, V, VI, X, XI, XII |
+| T8 Secure without compromise, and honest | G2, G3, G7 | II, III, IV, V, VI, X, XI, XII |
 
 ## Core Principles
 
@@ -264,9 +266,11 @@ clear.
 from exhausting another or posing as it.
 
 **From the philosophy** — T2, T8; G2, G3, G7: on every connection, who the other end is comes from
-mathematics — the key the handshake proved —, never from a claim or an authority on the wire (T2);
-everything is encrypted and bounded (T8, G7); and nothing reaches the application before the owner's
-policy has admitted it (G3), whatever the path the bytes took (G2).
+mathematics — the key the handshake proved —, never from a claim or an authority on the wire, so no
+end can be forged (T2, T8); everything is encrypted from one end to the other and bounded, so what
+passes is uninspectable by anyone in between (T8, G7) — together, the strongest guard of the users'
+digital sovereignty; and nothing reaches the application before the owner's policy has admitted it
+(G3), whatever the path the bytes took (G2).
 
 ### VII. The Address Is the Key
 
