@@ -6,6 +6,7 @@
 
 - [💡 About](#-about)
 - [🔥 Why lynx exists](#-why-lynx-exists)
+- [🌍 No center, no hierarchy](#-no-center-no-hierarchy)
 - [🗽 Free as in freedom](#-free-as-in-freedom)
 - [🐾 The name](#-the-name)
 - [🧭 How it works](#-how-it-works)
@@ -41,7 +42,15 @@
 
 🛡️ It isn't only about independence, either. Every connection is mutually authenticated and encrypted; every member of a network gets in by a chain of keys its owner controls, with no password to guess and nothing to brute-force; and networks grow into meshes of any size with no central point to fail, leak or be switched off. That's worth having anywhere — a home lab, an office, a team spread over three continents, a tactical network in the field.
 
-⚡ And it's fast. Yggdrasil carries your packets across its overlay, hop by hop, through other people's nodes. lynx uses its overlay only to *find* a machine, then gets out of the way: your packets go straight from one end to the other, over QUIC, direct first. Simple things should stay simple, and the shortest path between two computers is a straight line.
+---
+
+## 🌍 No center, no hierarchy
+
+🌳 Yggdrasil asked a question the internet stopped asking a long time ago: why should routing need a center at all? Today's networks are hierarchical, configured by hand, and lean on central authorities to scale. Yggdrasil's answer is a global mesh with no built-in point of centralisation, where every node mints its own identity instead of waiting for an authority to assign it an address, where a failed link heals around itself, and which aims at nothing less than the scale of the internet. It is one of the boldest ideas in networking, and lynx is built in its spirit: no registry, no gatekeeper, no center — only the owners of each network deciding who belongs in it.
+
+🔢 Then there's IPv6. I think IPv6 is how the internet was always meant to work: an address space so vast that every machine can have its own, forever, and talk to any other end to end. NAT was a patch for running out of IPv4 addresses, and it broke that promise — it's why your computer at home can't simply be reached, and why whole products exist only to tunnel around it. Yggdrasil showed what happens when you take IPv6 seriously: give every node a stable address that comes from its own key, and ordinary applications work across the mesh unmodified. lynx does exactly that — its addresses are Yggdrasil's, under a prefix of your choosing — so anything that speaks IPv6 already speaks lynx.
+
+🛤️ Where lynx takes another road is the data path. Yggdrasil carries packets through the mesh itself, multi-hop by design, and that's what lets it reach places the internet doesn't. lynx makes a different trade: its overlay only *finds* a machine, then gets out of the way, and your packets go straight from one end to the other, over QUIC, direct first. Same addresses, same freedom, a shorter road — the shortest path between two computers is a straight line.
 
 ---
 
