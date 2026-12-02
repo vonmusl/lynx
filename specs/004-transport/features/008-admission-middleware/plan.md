@@ -1,6 +1,6 @@
 # Implementation Plan: Admission as a pluggable policy
 
-**Branch**: `feature/008-admission-middleware` | **Specification**: [004-transport](spec.md), with [003-membership](../003-membership/spec.md) and [002-chains](../002-chains/spec.md)
+**Branch**: `feature/008-admission-middleware` | **Specification**: [004-transport](../../spec.md), with [003-membership](../../../003-membership/spec.md) and [002-chains](../../../002-chains/spec.md)
 
 **Input**: the six `[pending]` requirements of `specs/deviations.md` — 004 FR-004, FR-028, FR-029,
 FR-030; 003 FR-006; 002 FR-010
@@ -106,11 +106,12 @@ None.
 ```text
 specs/004-transport/
 ├── spec.md
-├── plan.md              # this file
-├── research.md
-├── data-model.md
-├── contracts/public-api.md
-└── tasks.md
+└── features/008-admission-middleware/
+    ├── plan.md              # this file
+    ├── research.md
+    ├── data-model.md
+    ├── contracts/public-api.md
+    └── tasks.md
 ```
 
 ### Source code

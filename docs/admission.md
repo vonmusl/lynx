@@ -12,7 +12,7 @@
 
 🥞 **Stack.** `Stack` combines policies in order: every layer must admit, the first refusal ends the judgement and lets go of what the earlier layers held, the first layer's group names the peer, any layer may revoke it later, and only the first layer may move it. An empty stack admits no one — the endpoint fails closed when no policy is given (constitution, Principle II).
 
-🪝 **Judge.** `Judge` turns a function from a candidate to a group or a refusal into a policy that judges once and never revokes. A stack of the lists and a judge does what an application's own check after the lists used to do.
+🪝 **Judge.** `Judge` turns a function from a candidate to a group or a refusal into a policy that judges once and never revokes. A stack of the lists and a judge adds an application's own condition after the lists.
 
 📋 **The default.** The whitelist and the blacklist ([membership.md](membership.md)) are lynx's default policy: they refuse with code 1 a chain that fits no group and with code 2 a path that holds a blocked key, and revoke or regroup open connections whenever the lists change. `lynx-vpn` uses them by default; any application may plug in another scheme over the chains instead — lynx-core is a meta-protocol here, not a closed program (constitution, Principle I).
 
