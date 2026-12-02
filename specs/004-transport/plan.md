@@ -8,7 +8,7 @@ FR-031 to FR-033; 001 FR-001; 005 FR-001, FR-003
 ## Summary
 
 lynx's TLS stops being one fixed profile. The default becomes X25519MLKEM768 — ML-KEM-768 and X25519
-together, then X25519 — with ChaCha20-Poly1305, then AES-256-GCM, then AES-128-GCM, all on AWS-LC through aws-lc-rs, which replaces ring as the TLS
+together, then X25519 — with ChaCha20-Poly1305, then AES-256-GCM, all on AWS-LC through aws-lc-rs, which replaces ring as the TLS
 backend. Every TLS 1.3 key exchange and cipher suite the backend implements, and lynx's own
 sntrup761 + X25519 hybrid, become choices an endpoint lists in its order of preference, from the
 option structures or TOML. And an application can plug in a key exchange and a cipher suite of its
@@ -43,7 +43,8 @@ Asked of the maintainer, and answered.
 | — | Which backend for ML-KEM | aws-lc-rs (the maintainer: the most audited) |
 | — | The default cipher suite | ChaCha20-Poly1305 |
 | — | Stock iroh relays | Compatible by default — the TLS to the transport's servers has its own profile, overridable |
-| — | Several suites and groups | The defaults list several, in order, post-quantum and 256-bit first; TLS agrees the best both ends support |
+| — | Several suites and groups | The defaults list several, in order, post-quantum first; TLS agrees the best both ends support; the user overrides any list in the configuration |
+| — | AES-128-GCM | Out of every default — too weak to the maintainer's taste —, an explicit choice only; QUIC's Initial packets keep it, as RFC 9001 fixes |
 
 ## Technical Context
 

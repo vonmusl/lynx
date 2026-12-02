@@ -80,7 +80,7 @@ in code.
   - **Standard**: [ETSI-303-645] §5.13-1 · [NIST-800-53] SI-10 (clause not verified)
   - **Code**: `crates/lynx-core/src/config/mod.rs`, `crates/lynx-core/src/config/toml.rs`
   - **Test**: `crates/lynx-core/src/config/tests.rs`
-- **FR-003** `[pending]` — The system MUST give every option a good, recommended default wherever one exists — limits, deadlines, intervals, versions, the application protocol, for the peers X25519MLKEM768 then X25519 and ChaCha20-Poly1305 then AES-256-GCM then AES-128-GCM, for the servers the backend's standard lists with the post-quantum key exchange first, the hybrid's group number 0xFE31, the public table and the port mapping both on, the prefix octet `fd`, the lookup on with no peer named, at most 32 links and a 5 s deadline —, documented with the option and overridable by the application; and require only what has no safe default: the identity key, its chain and the whitelist.
+- **FR-003** `[pending]` — The system MUST give every option a good, recommended default wherever one exists — limits, deadlines, intervals, versions, the application protocol, for the peers X25519MLKEM768 then X25519 and ChaCha20-Poly1305 then AES-256-GCM, for the servers the backend's standard lists less AES-128-GCM, the post-quantum key exchange first, the hybrid's group number 0xFE31, the public table and the port mapping both on, the prefix octet `fd`, the lookup on with no peer named, at most 32 links and a 5 s deadline —, documented with the option and overridable by the application; and require only what has no safe default: the identity key, its chain and the whitelist.
   - **Standard**: —
   - **Code**: `crates/lynx-core/src/config/mod.rs`
   - **Test**: `crates/lynx-core/src/config/tests.rs`

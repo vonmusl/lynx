@@ -138,7 +138,7 @@ not touch identity. The default profile:
 
 | For what | Default | Reference |
 |---|---|---|
-| Authenticated cipher on every connection | ChaCha20-Poly1305 first, then AES-256-GCM, then AES-128-GCM — keys of 256 bits before keys of 128, which keep the smaller margin against a quantum computer | [RFC-8439] · [RFC-8446] · [DJB-CHACHA] · [DJB-POLY1305] |
+| Authenticated cipher on every connection | ChaCha20-Poly1305 first, then AES-256-GCM — both of 256-bit keys, the larger margin against a quantum computer; AES-128-GCM only by an application's explicit choice | [RFC-8439] · [RFC-8446] · [DJB-CHACHA] · [DJB-POLY1305] |
 | Key exchange on every connection | X25519MLKEM768 first — ML-KEM-768 and X25519 together, post-quantum and classical at once —, then X25519 alone, for a peer that has no post-quantum group | [FIPS-203] · [TLS-MLKEM] · [DJB-CURVE25519] · [RFC-7748] |
 | The implementation of both | AWS-LC, through aws-lc-rs: formally verified ML-KEM, a FIPS 140-3 validated module | [LIT-AWS-LC] |
 | Node keys, signatures and the links of a chain | Ed25519 — fixed, never a choice | [DJB-ED25519] · [RFC-8032] |
@@ -146,8 +146,8 @@ not touch identity. The default profile:
 | Random bytes | the generator the application supplies through lynx's randomness interface — the operating system's by default — for every draw lynx and its TLS make | [RFC-4086] |
 
 - **The strongest first, and negotiated.** An endpoint offers exactly what it is configured to offer,
-  in its order of preference — post-quantum key exchanges always before classical ones, ciphers of
-  256-bit keys before those of 128 —, and TLS 1.3 agrees the first both ends support, a choice its
+  in its order of preference — post-quantum key exchanges always before classical ones, and ciphers of
+  256-bit keys alone by default —, and TLS 1.3 agrees the first both ends support, a choice its
   signed transcript keeps anyone in between from lowering. Between two lynx nodes that is always the
   post-quantum hybrid and ChaCha20-Poly1305; what comes after them in the default only serves a peer
   that has nothing better, and is never chosen over them. Between constructions, lynx's default ranks
@@ -177,10 +177,10 @@ not touch identity. The default profile:
   transport's ecosystem — relays, their address discovery, DNS over HTTPS — is not a connection
   between peers: it carries what two peers have already encrypted end to end, or questions that are
   public anyway. It has a profile of its own, apart from the peers': by default the backend's standard
-  one — TLS 1.3, ChaCha20-Poly1305 first among its suites, X25519MLKEM768 first among its key
-  exchanges, the Web PKI's signatures —, so that lynx works with the transport's stock servers, as
-  the transport itself does ([LIT-IROH]); an application may narrow it or replace it, at the cost of
-  that compatibility.
+  one less AES-128-GCM — TLS 1.3, ChaCha20-Poly1305 first among its suites, X25519MLKEM768 first among
+  its key exchanges, the Web PKI's signatures —, so that lynx works with the transport's stock servers,
+  as the transport itself does ([LIT-IROH]); an application may narrow it or replace it, at the cost
+  of that compatibility.
 - **What a protocol fixes is accepted, and only that.** The hash a reused protocol fixes is accepted
   as part of it: SHA-256 or SHA-384 in the key schedule of the TLS 1.3 suite chosen ([RFC-8446]); and
   QUIC's Initial and Retry packets, protected with AES-128-GCM under keys derived from public values

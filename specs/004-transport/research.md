@@ -79,9 +79,9 @@ X25519MLKEM768 too, ranked last unless rustls's `prefer-post-quantum` is on. A r
 an ordinary Web PKI one, ECDSA or RSA.
 
 **Decision**: two profiles. Between peers, lynx's: X25519MLKEM768 then X25519, ChaCha20-Poly1305 then
-AES-256-GCM then AES-128-GCM, Ed25519 alone to check a peer. Toward the transport's servers, a profile
+AES-256-GCM, Ed25519 alone to check a peer. Toward the transport's servers, a profile
 apart: by default the backend's standard lists, X25519MLKEM768 first, then X25519, secp256r1,
-secp384r1, and the same three suites, ChaCha20-Poly1305 first, with every signature scheme the backend
+secp384r1, and ChaCha20-Poly1305 then AES-256-GCM, with every signature scheme the backend
 checks for the Web PKI — compatible with relays on ring and on aws-lc-rs. A third patch to iroh adds
 `Builder::ca_crypto_provider`, which the Web PKI client takes when given, the endpoint's provider
 otherwise. The randomness interface stays the source of both providers' handshake randoms. Relays
@@ -90,3 +90,10 @@ themselves stay off until their own feature; the servers' profile is in place fo
 **Rationale**: the maintainer's requirement — stock iroh relays work by default, and an application
 may narrow the servers' profile at the cost of that compatibility. Negotiation is safe: TLS 1.3's
 signed transcript keeps anyone in between from steering it lower.
+
+**Who chooses**: in TLS 1.3 the accepting end chooses. rustls's server takes the dialer's order for
+the key exchange always, and for the suite unless told to use its own. So between lynx nodes, and in
+every connection lynx dials, the dialer's order — post-quantum first — decides: X25519MLKEM768 is
+agreed wherever both ends have it. Only a peer that itself ranks X25519 first would get X25519 from a
+lynx node; imposing the accepting end's order on the key exchange would take a patch to rustls,
+which this feature does not make.
