@@ -84,4 +84,4 @@ mise run spec-status              # what the specification still asks for
 
 ## ⚖️ License
 
-📄 lynx is free software under the **GNU Lesser General Public License, version 3 or later**: changes to lynx itself stay free, and a program that links lynx must let its users rebuild it with a modified lynx. The terms are in `LICENSE`, with the LGPL in `COPYING.LESSER` and the GPL it builds on in `COPYING`.
+📄 lynx is free software under the **GNU Lesser General Public License, version 3 or later**: changes to lynx itself stay free, and a program that links lynx must let its users rebuild it with a modified lynx. The terms are in `LICENSE`, the LGPL's own text, and the GPL it builds on is in `COPYING`. Copyright © 2026 vonmusl.
