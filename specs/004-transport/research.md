@@ -1,0 +1,69 @@
+# Research: Pluggable cryptography, ML-KEM by default
+
+## R1 — The post-quantum news of 2026-11-30
+
+**What was published**: four papers by Anthropic, with formal proofs, on a quantum algorithm —
+"galactic", quasi-polynomial — against certain ring and module lattice problems (Ring-LWE and
+Module-LWE variants). Its advantage grows with the ring's degree; ML-KEM and ML-DSA keep the degree at
+256 and raise the module's rank instead, so it does not reach them directly. No classical attack on a
+mainstream lattice scheme improved. Chris Peikert: a "galaxy-sized computer" would be needed; Daniele
+Micciancio: no imminent collapse; the CIRG review panel: far short of compromising the standards, and
+NIST should prioritise standards on other mathematical foundations. Anthropic and the panel still
+recommend ML-KEM and ML-DSA, ideally in hybrids. sntrup761 is a structured lattice too (degree 761,
+non-cyclotomic); no source names it.
+
+**Sources**: the WSJ report the maintainer named could not be fetched; read instead were Al Jazeera,
+Inside AI, Quantum Zeitgeist, The Hacker News and Hive Security's blog (2026-12-01).
+
+**Decision**: X25519MLKEM768 stays the default. The result is theoretical and quantum-only, and the
+X25519 half keeps the session secret against any classical attacker even if ML-KEM fell. The news
+argues for pluggability — a network can move to another family when one is standardized — and that
+is what this feature delivers.
+
+## R2 — The backend
+
+**Decision**: rustls and iroh on aws-lc-rs (`aws_lc_rs` and `tls-aws-lc-rs` features) instead of ring.
+rustls 0.23.46 offers on it the TLS 1.3 groups X25519MLKEM768, SecP256r1MLKEM768, MLKEM768,
+MLKEM1024, X25519, secp256r1, secp384r1, and the suites AES-128-GCM, AES-256-GCM, ChaCha20-Poly1305.
+aws-lc-sys builds with a C compiler on aarch64-musl, from pre-generated bindings; the build image's
+`build-base` has one. lynx's patch for the Initial packets already takes AES-128-GCM from whichever
+backend is built.
+
+**Rationale**: the maintainer's choice, as the most audited: AWS-LC's ML-KEM comes from mlkem-native,
+formally verified, and its module holds a FIPS 140-3 validation (CMVP 5314).
+
+## R3 — The interfaces of an application's own
+
+**Decision**: two traits in `tls/`, speaking lynx's types only.
+
+- **`CustomKeyExchange`**: the TLS group number; `start` gives a pending exchange with this end's
+  share, which `complete`s with the peer's share into a secret; `respond`, by default start then
+  complete, lets a key encapsulation answer the client's share at once.
+- **`CustomCipherSuite`**: the TLS suite number and the hash of its key schedule (SHA-256 or SHA-384);
+  key and tag lengths; `seal` and `open` a payload in place under a key, a 12-byte nonce and the
+  associated data; `header_mask` from a key and a 16-byte sample; the limits of confidentiality and
+  integrity.
+
+Adapters in `tls/custom.rs` make them rustls's: a key exchange group, and a TLS 1.3 suite whose QUIC
+packet key computes the nonce from the IV and the packet number and whose header protection applies
+the mask as RFC 9001 §5.4.1 says; the hash and HKDF come from the backend's suite of the same hash.
+QUIC never protects TLS records, so the suite's record encrypter and decrypter refuse to be used.
+
+**Rationale**: rustls's own traits cannot appear in lynx's API (constitution, Principle IX); lynx's
+are small enough to implement with any library.
+
+## R4 — The options
+
+**Decision**: `Options::key_exchanges: Vec<KeyExchange>` and `Options::cipher_suites:
+Vec<CipherSuite>`, in order of preference — by default `[X25519MlKem768]` and `[ChaCha20Poly1305]` —;
+`Options::group` stays, the number of lynx's sntrup761 + X25519 when it is chosen. Each enum has a
+variant per built-in and a `Custom` one holding the application's `Arc`. TOML:
+`[endpoint.crypto] key-exchanges = ["x25519-mlkem768"]`, `cipher-suites = ["chacha20-poly1305"]`;
+the application's own are set in the structures only. A list is refused empty, with an entry twice, or
+two entries under one number.
+
+## R5 — Randomness
+
+**Decision**: the provider's random source stays the randomness interface — the handshake's random
+fields —, and so does lynx's sntrup761 group. The backend's groups generate their keys from AWS-LC's
+generator (AD-07). An application's own key exchange draws from whatever it chooses.
