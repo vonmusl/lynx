@@ -1,10 +1,78 @@
 # lynx Constitution
 
-The principles below are constraints lynx imposes on itself. Every specification, every plan and
-every line of code is checked against them; where a document in `docs/`, a code comment or a local
-rule says something else, what is written here prevails.
+lynx is built from the top down, and every layer answers to the one above it. The **philosophy** is
+the root: what lynx believes. The **goals** follow from it: what lynx sets out to do. The **core
+principles** follow from both: the constraints lynx imposes on itself to reach its goals without
+betraying its beliefs. The specifications under `specs/` follow from the principles, and the code from
+the specifications. Every goal names the tenets that motivate it, and every principle the tenets and
+goals it serves; a principle that serves none has no place here. Every specification, every plan and
+every line of code is checked against what is written here; where a document in `docs/`, a code
+comment or a local rule says something else, this constitution prevails.
 
 Standards and references are cited by their identifier in [`specs/standards.md`](../../specs/standards.md).
+
+## Philosophy
+
+What lynx believes. The README tells it in prose; these are its tenets.
+
+- **T1 — Your computers are yours to reach.** Anyone should be able to reach any computer they own,
+  from anywhere, directly — not by a detour through someone else's.
+- **T2 — No trusted third party.** Nothing that its owner does not control stands between two
+  machines, and what proves who a machine is, is mathematics, never someone else's database — as
+  Satoshi Nakamoto's peer-to-peer cash did away with the institution between two parties.
+- **T3 — The network belongs to its owner.** Whoever holds a network's root decides who joins it and
+  who leaves it, and keeps their secrets and their data on their own ground: the cloud in reverse, and
+  the high ground taken back, as hyground put it.
+- **T4 — Free as in freedom.** The software is free to run, study, change and share, as GNU defines
+  free software, and it stays so; and whoever uses it is free to leave, for there is no account to
+  close.
+- **T5 — No center, no hierarchy.** No registry, no gatekeeper, no central point to fail, leak or be
+  switched off; every node makes its own identity — as Yggdrasil rethought routing for a global mesh
+  ([LIT-YGGDRASIL]).
+- **T6 — Every machine its own address.** IPv6 as it was meant to be: an address for every machine,
+  reachable end to end, not hidden behind a translation — and an address that comes from the
+  machine's own key.
+- **T7 — Direct and simple.** The shortest path between two computers is a straight line; simple
+  things stay simple; the core holds the mechanisms, and the choices are left to whoever uses them.
+- **T8 — Secure without compromise, and honest.** Every connection proven and encrypted with the
+  strongest means available; as little as possible about anyone leaking; and whatever is not
+  protected said out loud, never hidden.
+
+## Goals
+
+What lynx sets out to do, each because of the tenets it names.
+
+- **G1 — Every machine, one address away.** A stable IPv6 address from each machine's own key,
+  through which any machine reaches any other, wherever both are. *From T1, T5, T6.*
+- **G2 — Straight to the other end.** Connections that go directly between two machines, encrypted end
+  to end, with no server needed; a relay, where one is needed, carries ciphertext and nothing else.
+  *From T1, T2, T7.*
+- **G3 — Networks their owners run.** Admission by a chain of keys to the owner's root, judged by a
+  policy the owner chooses, revocable at any moment. *From T2, T3.*
+- **G4 — Found by address alone.** Any machine of a network found from its address, across a mesh of
+  any size, with no center to ask. *From T1, T5, T6.*
+- **G5 — A foundation, not a product.** A library of mechanisms with pluggable policies, free
+  software, on which anyone builds what they need; the VPN is one composition of it. *From T4, T7.*
+- **G6 — The middleman retired.** The everyday needs that today go through a company's computers —
+  reaching one's own machines, keeping one's own files — met by one's own machines, directly.
+  *From T1, T2, T3.*
+- **G7 — Secure and private by default.** The strongest cryptography, the least metadata, every limit
+  written down. *From T8.*
+
+## The Map
+
+Each tenet, the goals it motivates, and the principles that carry it into the specifications.
+
+| Tenet | Goals | Principles |
+|---|---|---|
+| T1 Your computers are yours to reach | G1, G2, G4, G6 | VII, VIII |
+| T2 No trusted third party | G2, G3, G6 | III, V, VI, VIII |
+| T3 The network belongs to its owner | G3, G6 | I, V |
+| T4 Free as in freedom | G5 | I, IX |
+| T5 No center, no hierarchy | G1, G4 | VII, VIII |
+| T6 Every machine its own address | G1, G4 | VII |
+| T7 Direct and simple | G2, G5 | I, VIII, IX, XI, XIII |
+| T8 Secure without compromise, and honest | G7 | II, III, IV, V, VI, X, XI, XII |
 
 ## Core Principles
 
@@ -41,6 +109,12 @@ and finds a node from its address by a lookup among the nodes it is linked to. I
 and forces one answer on every application. Each application knows best how to keep its secrets, and
 whom to trust.
 
+**From the philosophy** — T3, T4, T7; G2, G3, G5: a library that stores nothing and makes no key leaves
+every secret and every byte of data with its owner, on the owner's ground (T3); keeping the mechanisms
+in the library and the policies with the application keeps lynx a foundation anyone may build on,
+change, or leave (T4, G5), and keeps each part small enough to stay simple (T7). The lookup carries
+lookups and never traffic because the shortest path between two machines is a straight line (T7, G2).
+
 ### II. Fail Closed
 
 Facing an ambiguity, the most restrictive default applies. A value that could not be read NEVER
@@ -50,6 +124,9 @@ with a guess.
 
 **Why:** the silent error is the most expensive one. A value invented in one place becomes a wrong
 decision in another.
+
+**From the philosophy** — T8; G7: security without compromise means an ambiguity never turns into
+access, and honesty means an error says so instead of being covered by a guess.
 
 ### III. Bernstein Cryptography, Always the Strongest
 
@@ -95,6 +172,11 @@ The list is closed:
 **Why:** the cryptography is what separates a peer's traffic from whoever should not have it. It is
 chosen by trust in the design and the origin, not by what is most common.
 
+**From the philosophy** — T2, T8; G7: the strongest means available is what "without compromise"
+asks (T8); and trusting a primitive because of the institution that blessed it would bring back the
+trusted third party lynx exists to remove (T2) — so trust is earned by a design whose every constant
+is justified in public, and lost by a history like Dual EC's.
+
 ### IV. Audited First
 
 Every cryptographic implementation prefers one with a **public security audit**. An implementation
@@ -111,6 +193,9 @@ the safeguard, and the migration path to an audited implementation.
 
 **Why:** cryptography that has not been reviewed by someone other than its authors has failed
 nobody's scrutiny yet. Saying so, component by component, is the honest substitute for an audit.
+
+**From the philosophy** — T8; G7: honesty about what is not protected — an implementation nobody
+else has reviewed is named, with its safeguard and its way out, rather than passed off as sound.
 
 ### V. Independent Authorities, One Key per Purpose
 
@@ -137,6 +222,11 @@ nobody's scrutiny yet. Saying so, component by component, is the honest substitu
 
 **Why:** a root made outside lynx is not weakened by a bug in lynx. One key per purpose limits the
 damage of a leak to one purpose.
+
+**From the philosophy** — T2, T3, T8; G3: the root is made with the owner's own tool and held by the
+owner alone, so no one — not even lynx — stands between owners and their networks (T2), and whom to
+trust is theirs to say (T3, G3); one key per purpose keeps a leak from becoming a loss of everything
+(T8).
 
 ### VI. Every Wire Encrypted and Mutually Authenticated
 
@@ -173,6 +263,11 @@ clear.
 **Why:** no network is trusted. Authenticating both ends and bounding everything is what stops a peer
 from exhausting another or posing as it.
 
+**From the philosophy** — T2, T8; G2, G3, G7: on every connection, who the other end is comes from
+mathematics — the key the handshake proved —, never from a claim or an authority on the wire (T2);
+everything is encrypted and bounded (T8, G7); and nothing reaches the application before the owner's
+policy has admitted it (G3), whatever the path the bytes took (G2).
+
 ### VII. The Address Is the Key
 
 A node's identity is its public key, and its names carry the key's own leading bits, as Yggdrasil's
@@ -197,6 +292,10 @@ another's address takes a key that matches it in every bit the address carries �
 generations at the least. Carrying the key's own bits, rather than a hash of them, lets a network find
 a key from an address alone, by a lookup among its nodes, as Yggdrasil does.
 
+**From the philosophy** — T1, T5, T6; G1, G4: an address that comes from the key needs no registry to
+hand it out (T5), gives every machine an address of its own (T6), and carries enough of the key that
+an address alone finds its machine (T1, G1, G4).
+
 ### VIII. P2P First
 
 A direct path between two peers is always preferred. A relay carries traffic only when no direct
@@ -212,6 +311,10 @@ it can lead to a connection, never stand in for the proof the handshake gives.
 **Why:** a direct path is the fastest, the cheapest and the one with the fewest parties in it; a
 network that needs one operator's server stops when that server does.
 
+**From the philosophy** — T1, T2, T5, T7; G2, G4, G6: the direct path is the straight line (T7), the
+one with no third party in it (T2) and no server to depend on (T5) — the path by which owners reach
+their own machines (T1), and by which the middleman is retired (G6).
+
 ### IX. An Opaque Library, a Typed Protocol
 
 - **`lynx-core` is the library; applications build on it.** Every third-party crate whose use is
@@ -225,6 +328,10 @@ network that needs one operator's server stops when that server does.
 **Why:** the machinery behind a transfer changes; whoever uses it should not have to change with it.
 One typed protocol in one place keeps two ends from disagreeing on what a byte means.
 
+**From the philosophy** — T4, T7; G5: a foundation others build on must not shift under them: what
+is complex is wrapped where it can be replaced without anyone noticing, and what crosses the wire is
+typed once, so that whoever builds on lynx stays free to (T4, G5), and the parts stay simple (T7).
+
 ### X. Explicit Errors
 
 Every error of lynx is a variant of its module's error type, and says **what operation failed, on
@@ -234,6 +341,9 @@ application or an authenticated peer, never an unauthenticated one ([NIST-800-53
 
 **Why:** a vague message such as "connection failed" costs a day; one that says "message of 4 194 330
 bytes over the limit of 4 194 304 from peer fd12:…" costs nothing.
+
+**From the philosophy** — T8; G7: honesty, applied to failure: an error says exactly what went
+wrong, where, and by how much.
 
 ### XI. Distrust of Packages
 
@@ -253,6 +363,9 @@ dependency comes from a git URL or a registry other than crates.io.
 **Why:** hundreds of third-party packages cannot be audited by anyone. Each one fewer is attack
 surface fewer.
 
+**From the philosophy** — T7, T8; G7: every package fewer is one thing fewer to understand (T7) and
+one thing fewer to attack or to trust blindly (T8).
+
 ### XII. The Standards Are Complied With
 
 lynx is anchored in standards and complies with them. Each clause that governs a domain is checked
@@ -265,6 +378,9 @@ with concept, reason, goal, means and safeguard.
 **Why:** a standard is other people's experience, written. Ignoring it without deciding repeats the
 mistakes it records.
 
+**From the philosophy** — T8; G7: honesty about departures — a standard is followed, or the
+departure is written and decided by the maintainer, never slipped in.
+
 ### XIII. Event-Driven, Publish and Subscribe First
 
 lynx is designed **event-driven**, with a preference for **publish and subscribe** wherever it
@@ -276,6 +392,9 @@ what an event would say. Blocking work never runs on the asynchronous executor.
 
 **Why:** a system that polls spends work when nothing changed and arrives late when something did;
 one that reacts to the event works at the moment, and only then.
+
+**From the philosophy** — T7; G5: work only when something happens, and the whole picture at once —
+the simple design, and the one a foundation can be built on without waste.
 
 ## Hard Rules
 
@@ -359,9 +478,10 @@ checked against what was asked, and nothing the system does is left unwritten.
   does not find Spec Kit's commands prepares the checkout for itself — `mise run agent-setup --
   <agent>` — before anything else; if it cannot, it says so and stops.
 
-**All development starts by reading.** Before any change, **this constitution, in full**, is read,
-then the **specification of the domain the code belongs to**; when the change touches more than one
-domain, each one's.
+**All development starts by reading.** Before any change, **this constitution, in full** — its
+philosophy and its goals first, for everything after them derives from them —, is read, then the
+**specification of the domain the code belongs to**; when the change touches more than one domain, each
+one's.
 
 **No commit leaves the specification and the code disagreeing without it being written.** Whoever
 changes behaviour changes the specification in the same change.
@@ -428,13 +548,20 @@ outside them.
 This constitution prevails over any other practice of lynx. Only the maintainer amends it, and an
 amendment goes through the same review path as code.
 
-The version follows semantic versioning: **MAJOR** when a principle or rule is removed or redefined
-incompatibly; **MINOR** when a principle, a rule or a section is added or expanded; **PATCH** for
-clarification and wording.
+**Everything derives from the philosophy.** No principle enters this constitution without its
+reasoning from the philosophy: the tenets and the goals it serves, named, and why it serves them,
+written beside it. No goal enters without the tenets that motivate it. A principle whose reasoning no
+longer holds is changed or removed; and when a tenet changes, every goal and principle that cites it is
+reviewed in the same amendment. Every plan says which goals its feature serves, and through which
+tenets.
+
+The version follows semantic versioning: **MAJOR** when a tenet, a goal, a principle or a rule is
+removed or redefined incompatibly; **MINOR** when a tenet, a goal, a principle, a rule or a section is
+added or expanded; **PATCH** for clarification and wording.
 
 Every plan carries the *Constitution Check* and the list of *Open Specification Deviations*, and a
 violation passes only when justified in *Complexity Tracking* and accepted by the maintainer. The
 day-to-day working rules — commands, code conventions, the PR process — are in
 [`AGENTS.md`](../../AGENTS.md), which is subordinate to this document.
 
-**Version**: 4.0.0 | **Ratified**: 2026-11-30 | **Last Amended**: 2026-12-01
+**Version**: 4.1.0 | **Ratified**: 2026-11-30 | **Last Amended**: 2026-12-02

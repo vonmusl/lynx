@@ -1,10 +1,30 @@
 # [PROJECT_NAME] Constitution
 
 <!--
-  Each principle is declarative and verifiable: it says what MUST hold, and the
-  reason when it is not obvious. The number of principles is what the project
-  has — repeat the block below as often as needed, numbered in Roman numerals.
+  The constitution is built from the top down. The philosophy is the root: the
+  tenets the project believes. The goals follow from the tenets, each naming the
+  tenets that motivate it. The principles follow from both, each declarative and
+  verifiable — what MUST hold — with its reason and its reasoning from the
+  philosophy: the tenets and goals it serves, and why. A principle that serves
+  no goal has no place. Number tenets T1…, goals G1…, principles in Roman
+  numerals; repeat each block as often as needed.
 -->
+
+## Philosophy
+
+- **T1 — [TENET_1_NAME].** [TENET_1_STATEMENT]
+- **T2 — [TENET_2_NAME].** [TENET_2_STATEMENT]
+
+## Goals
+
+- **G1 — [GOAL_1_NAME].** [GOAL_1_STATEMENT] *From [TENETS].*
+- **G2 — [GOAL_2_NAME].** [GOAL_2_STATEMENT] *From [TENETS].*
+
+## The Map
+
+| Tenet | Goals | Principles |
+|---|---|---|
+| [T1 NAME] | [GOALS] | [PRINCIPLES] |
 
 ## Core Principles
 
@@ -12,6 +32,8 @@
 <!-- Example: I. Fail Closed -->
 [PRINCIPLE_1_DESCRIPTION]
 <!-- What MUST hold, in verifiable sentences, and why. -->
+
+**From the philosophy** — [TENETS]; [GOALS]: [PRINCIPLE_1_REASONING]
 
 ### [PRINCIPLE_2_NAME]
 [PRINCIPLE_2_DESCRIPTION]
