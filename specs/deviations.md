@@ -18,3 +18,11 @@
 
 | Specification | Requirement | What the specification requires | What the code does today | Why it is open |
 |---|---|---|---|---|
+| `001-keys-and-identity` | FR-001 | Every random byte from the interface, but for the transport's own draws, the backend's key shares and an application's own cryptography | Every TLS draw comes from the interface, the transport's own draws apart | Feature 011, pluggable cryptography with ML-KEM by default, in progress |
+| `004-transport` | FR-002 | Exactly the key exchanges and suites configured, in order; by default X25519MLKEM768 and ChaCha20-Poly1305 | sntrup761 + X25519 and ChaCha20-Poly1305 alone, fixed | Feature 011, pluggable cryptography with ML-KEM by default, in progress |
+| `004-transport` | FR-018 | The handshake's randoms and lynx's own group from the interface; the backend's groups from its generator | Every handshake draw from the interface | Feature 011, pluggable cryptography with ML-KEM by default, in progress |
+| `004-transport` | FR-031 | Every TLS 1.3 group and suite of the backend, and lynx's own hybrid, offered as choices | One group and one suite | Feature 011, pluggable cryptography with ML-KEM by default, in progress |
+| `004-transport` | FR-032 | An application's own key exchange, through lynx's interface | No such interface | Feature 011, pluggable cryptography with ML-KEM by default, in progress |
+| `004-transport` | FR-033 | An application's own cipher suite, through lynx's interface | No such interface | Feature 011, pluggable cryptography with ML-KEM by default, in progress |
+| `005-configuration` | FR-001 | The options hold the key exchanges and suites in order, and the hybrid's group number | The options hold the hybrid's group number alone | Feature 011, pluggable cryptography with ML-KEM by default, in progress |
+| `005-configuration` | FR-003 | X25519MLKEM768 and ChaCha20-Poly1305 by default | The hybrid's group number 0xFE31 by default | Feature 011, pluggable cryptography with ML-KEM by default, in progress |

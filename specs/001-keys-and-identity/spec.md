@@ -163,7 +163,7 @@ display and debug, and see no key bytes.
 
 ### Functional Requirements
 
-- **FR-001** `[implemented]` — The system MUST draw every random byte its own modules and its TLS handshake use from the generator the application supplies through lynx's randomness interface, and from no other source — the transport's internal draws being the written exception of `specs/004-transport` (AD-06) —; and MUST ship an implementation of that interface over the operating system's generator.
+- **FR-001** `[pending]` — The system MUST draw every random byte its own modules and its TLS handshake use from the generator the application supplies through lynx's randomness interface, and from no other source — the transport's internal draws and the key shares of the cryptographic backend's own groups being the written exceptions of `specs/004-transport` (AD-06, AD-07), and an application's own key exchange or cipher suite drawing from whatever it chooses —; and MUST ship an implementation of that interface over the operating system's generator.
   - **Standard**: [RFC-4086] §3 (clause not verified)
   - **Code**: `crates/lynx-core/src/random/mod.rs`, `crates/lynx-core/src/tls/mod.rs`, `crates/lynx-core/src/tls/kx.rs`
   - **Test**: `crates/lynx-core/src/random/mod.rs`, `crates/lynx-core/src/tls/tests.rs`, `crates/lynx-core/src/tls/kx/tests.rs`
