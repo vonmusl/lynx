@@ -51,7 +51,7 @@ The domains, one specification each, are under `specs/`; `README.md` is the intr
 
 In this order, every time, before exploring code. There is no small-change exemption.
 
-1. **`.specify/memory/constitution.md`, in full.** It is read before any specification.
+1. **`.specify/memory/constitution.md`, in full — its philosophy and its goals first.** Everything else derives from them, and it is read before any specification.
 2. **`specs/deviations.md`** — every requirement the code does not meet yet. If it has a row, that comes before any new feature.
 3. **`specs/standards.md`** — the catalogue of standards and references the specifications may cite.
 4. **The specification of the domain you are about to change** — `specs/NNN-<domain>/spec.md`. When a change touches several domains, each one's. Do not grep the code to find out what is implemented: the specification says it, and `mise run spec-status` lists what is pending.
@@ -82,6 +82,15 @@ The native suites never run on the host: `tests/native.sh` runs them in the buil
 ---
 
 ## Specification-driven development
+
+### Everything derives from the philosophy
+
+lynx is built from the top down: the **philosophy** (the constitution's tenets T1–T8, told in prose in `README.md`) → the **goals** (G1–G7, each naming the tenets that motivate it) → the **principles** (each naming the tenets and goals it serves, with its reasoning) → the **specifications** → the **code**. Every layer answers to the one above it:
+
+- A plan opens by saying which goals its feature serves, and through which tenets; a feature that serves no goal is not planned.
+- A principle enters the constitution only with its reasoning from the philosophy; one whose reasoning no longer holds is changed or removed, by the maintainer.
+- Code no specification asks for comes out; a specification the principles do not allow is changed.
+- When a tenet changes, every goal and principle that cites it is reviewed in the same amendment.
 
 ### The specification is alive, and has no past
 

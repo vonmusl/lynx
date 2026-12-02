@@ -20,7 +20,7 @@
 | `scripts/patched.sh` | Prepares the patched crates in `.build/patched/` |
 | `scripts/chain.sh` | Makes keys, links and chains with openssl, and the tests' throwaway set |
 | `.gitignore` | What git never tracks: build output, agents' folders, Spec Kit's generated scaffold |
-| `.specify/memory/constitution.md` | The constitution |
+| `.specify/memory/constitution.md` | The constitution: the philosophy, the goals that follow from it, and the principles that follow from both |
 | `.specify/templates/overrides/` | The templates of a specification, a plan, a task list, a checklist and the constitution |
 | `.specify/extensions/git/git-config.yml` | How Spec Kit's git extension names branches and commits |
 | `specs/standards.md` | The catalogue of standards the specifications may cite |

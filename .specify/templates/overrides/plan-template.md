@@ -63,6 +63,14 @@
 |---|---|---|---|
 | [ID] | [§…] | [yes / no — clause not verified] | [the decision the clause governs] |
 
+## Philosophy and Goals
+
+*Everything derives from the philosophy (constitution, Governance).*
+
+[Which goals of the constitution this feature serves (G1…), through which tenets (T1…), and in a
+sentence or two why — the reasoning that makes this feature worth building. A feature that serves no
+goal is not planned.]
+
 ## Constitution Check
 
 *GATE: must pass before Phase 0. Re-check after Phase 1.*
