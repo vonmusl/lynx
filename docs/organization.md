@@ -12,7 +12,7 @@
 |---|---|
 | `README.md` | The introduction |
 | `AGENTS.md` | The day-to-day rules for people and coding agents, subordinate to the constitution |
-| `LICENSE`, `COPYING.LESSER`, `COPYING` | The terms: LGPL 3.0 or later, and the GPL it builds on |
+| `LICENSE`, `COPYING` | The terms: the LGPL 3.0 — lynx is under it or any later version —, and the GPL 3.0 it builds on |
 | `mise.toml` | The repository's tasks |
 | `Cargo.toml`, `Cargo.lock` | The workspace, the crates lynx patches, and every locked package |
 | `crates/lynx-core/` | The library: identity, chains, the admission policy and the lists that are its default, the TLS profile, the transport, the lookup among nodes, the configuration |
