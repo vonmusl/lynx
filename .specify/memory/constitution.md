@@ -67,7 +67,7 @@ Each tenet, the goals it motivates, and the principles that carry it into the sp
 
 | Tenet | Goals | Principles |
 |---|---|---|
-| T1 Your computers are yours to reach | G1, G2, G4, G6 | VII, VIII |
+| T1 Your computers are yours to reach | G1, G2, G4, G6 | III, VII, VIII |
 | T2 No trusted third party | G2, G3, G6 | III, V, VI, VIII |
 | T3 The network belongs to its owner | G3, G6 | I, V |
 | T4 Free as in freedom | G5 | I, III, IX |
@@ -138,23 +138,27 @@ not touch identity. The default profile:
 
 | For what | Default | Reference |
 |---|---|---|
-| Authenticated cipher on every connection | ChaCha20-Poly1305, the only TLS 1.3 suite offered | [RFC-8439] · [RFC-8446] · [DJB-CHACHA] · [DJB-POLY1305] |
-| Key exchange on every connection | X25519MLKEM768: ML-KEM-768 and X25519 together, hybrid — post-quantum and classical at once, the only group offered | [FIPS-203] · [TLS-MLKEM] · [DJB-CURVE25519] · [RFC-7748] |
+| Authenticated cipher on every connection | ChaCha20-Poly1305 first, then AES-256-GCM, then AES-128-GCM — keys of 256 bits before keys of 128, which keep the smaller margin against a quantum computer | [RFC-8439] · [RFC-8446] · [DJB-CHACHA] · [DJB-POLY1305] |
+| Key exchange on every connection | X25519MLKEM768 first — ML-KEM-768 and X25519 together, post-quantum and classical at once —, then X25519 alone, for a peer that has no post-quantum group | [FIPS-203] · [TLS-MLKEM] · [DJB-CURVE25519] · [RFC-7748] |
 | The implementation of both | AWS-LC, through aws-lc-rs: formally verified ML-KEM, a FIPS 140-3 validated module | [LIT-AWS-LC] |
 | Node keys, signatures and the links of a chain | Ed25519 — fixed, never a choice | [DJB-ED25519] · [RFC-8032] |
 | Hashing, key derivation, keyed hashing | BLAKE3, whose compression is ChaCha's quarter round | [BLAKE3] |
 | Random bytes | the generator the application supplies through lynx's randomness interface — the operating system's by default — for every draw lynx and its TLS make | [RFC-4086] |
 
-- **The default is always the strongest, and never falls back.** An endpoint offers exactly what it is
-  configured to offer, and nothing weaker behind it; between two constructions, lynx's default takes
-  the stronger, even when it costs a dependency or some performance. There is no RSA and no TLS before
-  1.3, ever.
+- **The strongest first, and negotiated.** An endpoint offers exactly what it is configured to offer,
+  in its order of preference — post-quantum key exchanges always before classical ones, ciphers of
+  256-bit keys before those of 128 —, and TLS 1.3 agrees the first both ends support, a choice its
+  signed transcript keeps anyone in between from lowering. Between two lynx nodes that is always the
+  post-quantum hybrid and ChaCha20-Poly1305; what comes after them in the default only serves a peer
+  that has nothing better, and is never chosen over them. Between constructions, lynx's default ranks
+  the stronger first, even when it costs a dependency or some performance. There is no RSA and no TLS
+  before 1.3, ever.
 - **Bernstein's primitives, where the choice is free.** Where two constructions are equally sound, a
   primitive of Daniel J. Bernstein's wins: the public record supports that trust — a generator designed
   by the NSA and standardized by NIST carried a back door ([LIT-DUAL-EC]), and NIST's curves grow from
-  seeds never explained ([LIT-SAFECURVES]). So the default cipher is ChaCha20-Poly1305, its classical
-  half X25519, its signatures Ed25519; no NIST curve and no AES beyond QUIC's Initial packets are ever
-  in the default.
+  seeds never explained ([LIT-SAFECURVES]). So the default cipher ranked first is ChaCha20-Poly1305,
+  its classical key exchange X25519, its signatures Ed25519; no NIST curve is in the default between
+  peers.
 - **ML-KEM, by the maintainer's choice.** The post-quantum half of the default key exchange is
   ML-KEM-768. It is trusted for what can be checked in public — years of open cryptanalysis, and an
   implementation formally verified and validated — and never for the institution that standardized it.
@@ -169,6 +173,14 @@ not touch identity. The default profile:
   own; lynx states what each choice is, and never weakens one silently. The version (TLS 1.3, QUIC
   version 1) and the proof of identity (Ed25519 raw public keys, which addresses and chains rest on)
   are never pluggable.
+- **The transport's servers speak their own standard.** The TLS lynx speaks to the servers of its
+  transport's ecosystem — relays, their address discovery, DNS over HTTPS — is not a connection
+  between peers: it carries what two peers have already encrypted end to end, or questions that are
+  public anyway. It has a profile of its own, apart from the peers': by default the backend's standard
+  one — TLS 1.3, ChaCha20-Poly1305 first among its suites, X25519MLKEM768 first among its key
+  exchanges, the Web PKI's signatures —, so that lynx works with the transport's stock servers, as
+  the transport itself does ([LIT-IROH]); an application may narrow it or replace it, at the cost of
+  that compatibility.
 - **What a protocol fixes is accepted, and only that.** The hash a reused protocol fixes is accepted
   as part of it: SHA-256 or SHA-384 in the key schedule of the TLS 1.3 suite chosen ([RFC-8446]); and
   QUIC's Initial and Retry packets, protected with AES-128-GCM under keys derived from public values
@@ -192,13 +204,14 @@ not touch identity. The default profile:
 default is chosen by trust in the design and in the implementation, not by what is most common; the
 choice is left open because no one profile fits every network, and new constructions will come.
 
-**From the philosophy** — T2, T4, T7, T8; G2, G5, G7: the strongest means available, by default and
-without fallback, is what "without compromise" asks (T8); trusting a primitive because of the
-institution that blessed it would bring back the trusted third party lynx exists to remove (T2) — so
-trust is earned in public, by a design whose constants are justified and an implementation that is
-verified; and the core holds the mechanisms while the choices are left to whoever builds on it, free
-to plug in any construction they trust (T4, T7, G5) — except the proof of identity, which everything
-else rests on.
+**From the philosophy** — T1, T2, T4, T7, T8; G2, G5, G7: the strongest means available, preferred by
+default and lowered by no one in between, is what "without compromise" asks (T8); trusting a primitive
+because of the institution that blessed it would bring back the trusted third party lynx exists to
+remove (T2) — so trust is earned in public, by a design whose constants are justified and an
+implementation that is verified; the transport's stock servers stay usable, so lynx reaches wherever
+its transport does (T1); and the core holds the mechanisms while the choices are left to whoever builds
+on it, free to plug in any construction they trust (T4, T7, G5) — except the proof of identity, which
+everything else rests on.
 
 ### IV. Audited First
 

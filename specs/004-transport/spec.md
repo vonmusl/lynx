@@ -170,7 +170,7 @@ timeout and see the connection end as silent.
   - **Standard**: [RFC-9000] §5 (clause not verified)
   - **Code**: `crates/lynx-core/src/transport/endpoint.rs`
   - **Test**: `crates/lynx-core/src/transport/tests.rs`
-- **FR-002** `[pending]` — The system MUST open every connection with the TLS 1.3 handshake inside QUIC version 1, each end proving its Ed25519 key as a raw public key, with no certificate in the handshake; offer and accept exactly the key exchanges and the cipher suites the instance is configured with, in its order of preference — by default the X25519MLKEM768 hybrid alone, the session secret depending on both its halves, and ChaCha20-Poly1305 alone —, refusing a peer that offers none of them; and protect the Initial packets as QUIC fixes them, with AES-128-GCM, which is never offered as a suite unless the instance chose it (AD-05).
+- **FR-002** `[pending]` — The system MUST open every connection between peers with the TLS 1.3 handshake inside QUIC version 1, each end proving its Ed25519 key as a raw public key, with no certificate in the handshake; offer exactly the key exchanges and the cipher suites the instance is configured with, in its order of preference, and agree the first both ends support — by default X25519MLKEM768, the session secret depending on both its halves, then X25519, and ChaCha20-Poly1305, then AES-256-GCM, then AES-128-GCM —, refusing a peer that offers none of them; and protect the Initial packets as QUIC fixes them, with AES-128-GCM, whatever the suites offered (AD-05).
   - **Standard**: [RFC-8446] §4.2.7 · [RFC-7250] §4.1 · [RFC-9001] §5 · [RFC-8439] §2.8 · [NTRU-PRIME] · [RFC-7748] §5 (clause not verified)
   - **Code**: `crates/lynx-core/src/tls/mod.rs`, `crates/lynx-core/src/tls/kx.rs`, `crates/lynx-core/src/transport/endpoint.rs`, `patches/iroh-1.5.0/0001-quic-initial-suite.patch`, `patches/iroh-relay-1.5.0/0001-quic-initial-suite.patch`
   - **Test**: `crates/lynx-core/src/tls/tests.rs`, `crates/lynx-core/src/tls/kx/tests.rs`, `crates/lynx-core/src/transport/tests.rs`
@@ -274,6 +274,10 @@ timeout and see the connection end as silent.
   - **Standard**: [RFC-8446] §5.2, §B.4 · [RFC-9001] §5.3, §5.4 (clause not verified)
   - **Code**: —
   - **Test**: —
+- **FR-034** `[pending]` — The system MUST speak to the transport's servers — relays, their address discovery, DNS over HTTPS — with a TLS profile apart from the peers': the key exchanges and cipher suites the instance is configured with for them — by default its backend's standard ones, X25519MLKEM768 first, then X25519, secp256r1 and secp384r1, and ChaCha20-Poly1305, then AES-256-GCM, then AES-128-GCM —, checking each server's certificate under the Web PKI with every signature scheme the backend implements, so that an endpoint works with the transport's stock relays; and let the instance narrow or replace those lists.
+  - **Standard**: [RFC-8446] §4.2.3, §4.2.7 · [LIT-IROH] (clause not verified)
+  - **Code**: —
+  - **Test**: —
 
 ### Key Entities
 
@@ -339,16 +343,16 @@ timeout and see the connection end as silent.
 - **How it reaches the goal**: the transport's TLS is the audited one, given lynx's own profile; lynx admits every peer itself, right after the handshake, and bounds what a peer can make the endpoint hold (FR-004, FR-013)
 - **Safeguard**: the transport is wrapped in one module and named nowhere else; no type of it reaches the application; advisories are tracked and the version raised; the migration path is an audited transport when one exists
 
-### AD-05 — The transport carried with two patches of lynx's own
+### AD-05 — The transport carried with patches of lynx's own
 
 - **Standard**: [RFC-9001] §5.2 · [RFC-8446] §2.2 (clause not verified)
 - **What the standard asks**: QUIC protects its Initial packets with AES-128-GCM, a cipher apart from the suites TLS negotiates; TLS 1.3 lets a server issue tickets and accept early data, which constitution Principle VI forbids lynx; constitution Principle XI takes every dependency from its crates.io release
-- **What the system does**: builds the transport from its crates.io release with two patches under `patches/`: one takes the Initial packets' cipher apart from the suites, so ChaCha20-Poly1305 — the default — can be the only one offered; the other lets an endpoint issue, keep and accept no ticket and no early data, on both ends (FR-002, FR-006)
-- **Concept**: the release, verified by its checksum, plus two small changes lynx reviews and keeps in the open
-- **Reason**: the transport's release takes the Initial cipher only from the negotiable suites, and always issues tickets and accepts early data when it accepts a connection
-- **Goal**: exactly the suites the instance chose on every connection — ChaCha20-Poly1305 alone by default —, and a full handshake every time
+- **What the system does**: builds the transport from its crates.io release with three patches under `patches/`: one takes the Initial packets' cipher apart from the suites, so a profile without AES-128-GCM — ChaCha20-Poly1305 alone, say — can be offered; another gives the TLS lynx speaks to the transport's servers a provider of its own, apart from the peers'; the other lets an endpoint issue, keep and accept no ticket and no early data, on both ends (FR-002, FR-006)
+- **Concept**: the release, verified by its checksum, plus three small changes lynx reviews and keeps in the open
+- **Reason**: the transport's release takes the Initial cipher only from the negotiable suites, always issues tickets and accepts early data when it accepts a connection, and takes one provider both for its peers and for its servers
+- **Goal**: exactly the suites the instance chose on every connection, a full handshake every time, and the transport's stock servers spoken to in their own standard
 - **How it reaches the goal**: the patches are applied to the release's sources before every build, and the build refuses a source whose checksum differs or a patch that does not apply
-- **Safeguard**: each patch is a few dozen lines; lynx's own tests show both effects on every run — a connection whose only suite is ChaCha20-Poly1305, and no second connection able to resume —; the migration path is the transport carrying equivalent changes, after which the patches are dropped
+- **Safeguard**: each patch is a few dozen lines; lynx's own tests show their effects on every run — a connection whose only suite is ChaCha20-Poly1305, no second connection able to resume, and the servers' provider apart from the peers' —; the migration path is the transport carrying equivalent changes, after which the patches are dropped
 
 ### AD-06 — The transport's own random values and keys
 
