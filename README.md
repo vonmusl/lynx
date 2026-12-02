@@ -1,10 +1,12 @@
 # lynx
 
-**A peer-to-peer VPN where a node's address is its key — built on iroh, inspired by Yggdrasil.**
+**Every computer you own, one address away — from anywhere, with nobody in the middle.**
 
 ## 📚 Contents
 
 - [💡 About](#-about)
+- [🔥 Why lynx exists](#-why-lynx-exists)
+- [🗽 Free as in freedom](#-free-as-in-freedom)
 - [🐾 The name](#-the-name)
 - [🧭 How it works](#-how-it-works)
 - [📦 Crates](#-crates)
@@ -17,29 +19,59 @@
 
 ## 💡 About
 
-🌐 lynx connects machines directly to one another, wherever they are, and gives each one a stable IPv6 address that nobody assigns: the address is derived from the node's own key. Two nodes that can reach each other open a connection on iroh's protocol — QUIC whose handshake is mutual TLS 1.3 with raw public keys —, prove their keys to each other, and from then on carry each other's packets under one end-to-end cipher.
+🌐 lynx is a peer-to-peer VPN. Every machine gets an IPv6 address that nobody hands out — it comes from the machine's own key — and any machine can reach any other, wherever both happen to be: behind a home router, on a phone network, across an ocean. The connection goes straight from one end to the other, encrypted end to end, and only after both ends have proved who they are. No account. No subscription. No company in the path.
 
-🧱 Underneath the VPN is a transfer layer that stands on its own as a library: it proves who a peer is, admits or refuses it against its network's authorities and a whitelist, and carries bytes and packets between peers. It stores nothing, makes no key and signs nothing — an application gives it its configuration, its key and its chain, and keeps them however it sees fit.
+🔑 You don't ask a server for permission to reach your own computer. You dial its key, and you're there.
+
+🧱 Under the VPN sits `lynx-core`, a library that stands on its own: it proves a peer's key, admits it by a chain of keys under whatever policy you plug in, carries bytes and packets, and finds a machine from its address alone. It stores nothing, issues nothing, and trusts nothing it cannot verify. The VPN is just the first thing I'm building with it — yours can be the next.
+
+---
+
+## 🔥 Why lynx exists
+
+🏠 I believe anyone should be able to reach any computer they own, from anywhere, directly. Yggdrasil believes it too, and it is a big part of why lynx exists. Somewhere along the way we were taught the opposite: that to open a file on your own computer from your own phone, it has to take a detour through someone else's.
+
+🖥️ Take remote desktop. To reach a computer you most likely own — the one under your desk — tools like TeamViewer start every session at their own servers, relay it through them whenever a direct path fails, and keep the whole thing under their license and their terms. A middleman for a conversation between two of your machines, and you pay for the privilege.
+
+☁️ Or take storage. Google and Apple rent you back your own photos and your own calendar: a monthly fee for a slice of their disks — a year of it costs about what a disk of the same size would — while your private life sits on their computers, under their rules, because we've been told that's the only way to have it everywhere. It isn't. A disk at home, one address away from your phone over a direct and encrypted connection, is faster, cheaper, and yours.
+
+🧰 None of this needs new technology. Public keys, QUIC, hole punching and a spare machine at home have been around for years; they were just never put in order for *you*. That's all lynx does. Once every machine you own is one address away, half of what we call "the cloud" stops looking like a necessity and starts looking like a joke — a computer you rent, when you already have one.
+
+⛰️ It's the same idea behind [hyground](https://github.com/vonmusl/hyground-core), an earlier project of mine: a cloud in reverse, a computer on the ground beside you rather than one floating out of reach, and the high ground you take back by hosting your own life. lynx goes further, from one app to a whole network — a path anyone can take, and one that hands the advantage to the side of the table that usually doesn't have it. This is not a crusade against anyone. It's a different way to network, and I think a better one.
+
+🛡️ It isn't only about independence, either. Every connection is mutually authenticated and encrypted; every member of a network gets in by a chain of keys its owner controls, with no password to guess and nothing to brute-force; and networks grow into meshes of any size with no central point to fail, leak or be switched off. That's worth having anywhere — a home lab, an office, a team spread over three continents, a tactical network in the field.
+
+⚡ And it's fast. Yggdrasil carries your packets across its overlay, hop by hop, through other people's nodes. lynx uses its overlay only to *find* a machine, then gets out of the way: your packets go straight from one end to the other, over QUIC, direct first. Simple things should stay simple, and the shortest path between two computers is a straight line.
+
+---
+
+## 🗽 Free as in freedom
+
+🐃 GNU taught a generation that software should be free as in free speech, not as in free beer: you can run it, study it, change it and share it, and nobody gets to take that back. lynx is free software in exactly that sense, and the license keeps it so.
+
+🪙 Satoshi Nakamoto's paper opened with a simple, radical promise: payments "sent directly from one party to another without going through a financial institution". Peer to peer, with no trusted third party, because the third party was the problem. lynx makes the same promise for the oldest thing computers do — talking to each other. Your machines connect directly; what proves who they are is mathematics, not a company's database; and the only authority over your network is the root key in your own hands.
+
+🔓 Freedom here is concrete. Free to reach your own computers from anywhere. Free to decide who joins your network, and to throw anyone out. Free to read every line that carries your traffic, and to change it. Free to leave: there is no account to close, because there never was one.
 
 ---
 
 ## 🐾 The name
 
-🔗 lynx comes from **links** — what it makes between machines. And lynxes live across Europe, Asia and North America, in forests, mountains and snow: wherever they are, they get around. lynx is meant to do the same, reaching anywhere, peer to peer.
+🔗 lynx comes from **links** — what it makes between machines. And lynxes live across Europe, Asia and North America, in forests, mountains and snow: wherever they are, they get around. So does lynx.
 
 ---
 
 ## 🧭 How it works
 
-🪪 **The address is the key.** A node's identity is an Ed25519 key, and its names carry the key's own leading bits, derived exactly as Yggdrasil derives its addresses: a 120-bit identifier, an IPv6 address — the Unique Local prefix `fd00::/8` by default, or an octet the operator chooses, followed by those 120 bits —, a /64 subnet and a version 8 UUID. A lynx address is Yggdrasil's address for the same key with its first octet replaced. No address can hold a whole key, but each gives the key's first 113 bits or more back, so a key found elsewhere is checked against the address; and none can be claimed without the key: every connection checks the address against the key the handshake proved, and every packet's source against its sender.
+🪪 **Your address is your key.** A machine's identity is an Ed25519 key, and its names carry the key's own leading bits, derived exactly the way Yggdrasil derives its addresses: a 120-bit identifier, an IPv6 address — the Unique Local prefix `fd00::/8` by default, or any octet you choose —, a /64 subnet for whatever lives behind it, and a UUID. No registry hands addresses out, and nobody takes yours without your key: faking one means making a key that matches it in 113 bits or more, and every connection checks the address against the key the handshake proved, and every packet's source against its sender.
 
-📜 **Admission is a chain of keys to a root.** Each network has a root key, made by its operator with any tool they like. A node presents a chain of Ed25519 keys, each signed by the key above it, up to that root or an anchor below it; lynx checks it right after the handshake and hands it to an admission policy, which decides whom to trust. The default policy is a whitelist of groups and a blacklist of keys that can revoke a node, or a whole branch, while it is connected; an application may plug in any other scheme over the chains — lynx's library is a meta-protocol, and the VPN one composition of it.
+📜 **You decide who's in.** Each network has a root key, made by you with any tool you like — lynx never makes keys or signs anything for you. A machine presents a chain of Ed25519 keys, each signed by the one above it, up to your root; lynx checks every link, and then hands it to *your* admission policy. The default one is a whitelist of groups and a blacklist that can throw out a machine, or a whole branch of them, while it's connected. Want a different scheme? Plug it in: `lynx-core` is a meta-protocol, and the VPN is just one way to compose it.
 
-🛰️ **Direct paths first, no server needed.** Peers talk to each other directly over UDP. A node publishes its addresses in the public Mainline distributed table under a record its key signs, so another can find it knowing only its key, and asks its router to map its port. Relays are planned, and will carry only the end-to-end cipher: a relay never decrypts what passes through it.
+🛰️ **Direct first, no server required.** Machines talk to each other directly over UDP. A machine can publish where it is in the public Mainline distributed table, under a record its own key signs, so another can find it knowing nothing but its key; it asks its router to open a port, too. Relays are coming, and they'll carry ciphertext and nothing else: a relay never reads what passes through it.
 
-🔍 **An address finds its node.** Since no address holds a whole key, lynx finds the rest the way Yggdrasil does: each node keeps a few links to other nodes of its network, the links form a tree rooted at the lowest key, and each tree link carries a filter of the subnets behind it. A lookup for an address follows only the links whose filter holds it; the node it names answers with its locators under its own signature, and the node that asked checks the key against the address and dials it directly. The links carry lookups and nothing else: traffic always goes straight between the two nodes.
+🔍 **An address finds its machine.** No address can hold a whole key, so lynx finds the rest the way Yggdrasil does: each machine keeps a few links to others in its network, the links grow into a tree rooted at the lowest key, and every tree link carries a filter of the subnets behind it. A lookup follows only the links whose filter matches; the machine it names answers with its locators under its own signature; the one that asked checks the key against the address — and dials it directly. The links carry lookups and nothing else. Your traffic never takes the scenic route.
 
-🧪 **Built on iroh, inspired by Yggdrasil.** lynx runs on iroh: every connection is iroh's, which dials a peer by its key over QUIC and prefers the direct path. From Yggdrasil, lynx takes the idea of an IPv6 address that names a key and a tunnel device that carries it. Unlike either, lynx admits peers by a chain of keys to a root the network's operator owns.
+🧪 **Built on iroh, inspired by Yggdrasil.** iroh did the hard part — dialing by key, punching through NATs, keeping the fastest path alive — and every lynx connection is an iroh connection. Yggdrasil proved that an address can carry a key, and showed what a global mesh looks like. lynx adds what neither has on its own: networks that belong to whoever holds their root.
 
 ---
 
@@ -47,30 +79,30 @@
 
 | Crate | What it is |
 |---|---|
-| `lynx-core` | The library: identity, chains of keys, admission as a pluggable policy with the whitelist and the blacklist as its default, the transport on iroh, and the lookup among nodes |
+| `lynx-core` | The library: identity, chains of keys, admission as a pluggable policy with the whitelist and the blacklist as its default, the transport on iroh, and the lookup among machines |
 | `lynx-vpn` | The VPN, built as the binary `lynx`: the tunnel device, routing between addresses and peers, and the command line |
 
 ---
 
 ## 🔐 Cryptography
 
-🥇 lynx uses Daniel J. Bernstein's primitives and accepts no weaker fallback: ChaCha20-Poly1305 is the only TLS 1.3 suite, the key exchange is the post-quantum hybrid sntrup761 + X25519, keys, signatures and the links of a chain are Ed25519, and hashing, where lynx needs it, is BLAKE3. There is no AES (beyond what QUIC itself fixes for its first packets), no RSA, no NIST curve and no TLS before 1.3.
+🥇 No weak fallbacks, no "compatibility mode", no TLS before 1.3. ChaCha20-Poly1305 is the only cipher suite; the key exchange is a post-quantum hybrid, sntrup761 + X25519, so a recording of today's traffic stays useless to tomorrow's quantum computer; keys, signatures and the links of a chain are Ed25519; and hashing, where lynx needs any, is BLAKE3. No AES beyond what QUIC itself fixes for its very first packets, no RSA, no NIST curves. Next on the list: the key exchange and the cipher suite become yours to choose, with X25519MLKEM768 on aws-lc-rs as the default — after a careful look at the latest research on the post-quantum standards.
 
-> ⚠️ Not every implementation lynx uses has had a public security audit. The sntrup761 implementation, the hybrid key exchange's combiner, the BLAKE3 implementation the lookup's filters use, and iroh and its QUIC stack are among those without one; lynx also carries two small patches of its own to iroh, kept in the open under `patches/`. Each is recorded, with its safeguard and its migration path, in the *Accepted Deviations* of the specification that uses it. Moving to audited implementations is planned once the first version works.
+> ⚠️ Not every implementation lynx uses has had a public security audit — the sntrup761 implementation, the hybrid's combiner, the BLAKE3 implementation the lookup's filters use, and iroh and its QUIC stack among them; lynx also carries two small patches of its own to iroh, kept in the open under `patches/`. Each one is written down, with its safeguard and its way out, in the *Accepted Deviations* of the specification that uses it. I'd rather tell you than pretend.
 
 ---
 
 ## 🚧 Status
 
-🌱 lynx is at its beginning. The repository's tooling and constitution are in place; the transfer layer and the VPN are being specified and built, one Spec Kit feature at a time.
+🌱 lynx is young, and honest about it. The library works and is tested end to end, in containers with no route out: identities and addresses, chains of keys, pluggable admission, the transport on iroh, and the lookup among machines. The VPN itself — the tunnel device and the `lynx` command — comes next, after pluggable cryptography, a round of metadata privacy and self-hosted relays. Don't run your life on it yet. Do keep an eye on it.
 
 ---
 
 ## 🛠️ Development
 
-📐 lynx is developed **only** through Spec-Driven Development with [Spec Kit](https://github.com/github/spec-kit): every change starts in a specification under `specs/`, and the constitution in `.specify/memory/constitution.md` governs all of it. `AGENTS.md` holds the day-to-day rules for people and coding agents alike.
+📐 lynx is built one specification at a time, with [Spec Kit](https://github.com/github/spec-kit): nothing lands without a specification under `specs/` saying what it must do, and the constitution in `.specify/memory/constitution.md` keeps every decision honest. Slower to write, much faster to trust. `AGENTS.md` holds the day-to-day rules, for people and coding agents alike.
 
-🧰 The tests and builds run in a container (podman), from a pinned build image:
+🧰 Everything builds and tests in a container (podman), from a pinned image:
 
 ```bash
 mise run agent-setup -- <agent>   # Spec Kit's commands for your coding agent, untracked
@@ -84,4 +116,4 @@ mise run spec-status              # what the specification still asks for
 
 ## ⚖️ License
 
-📄 lynx is free software under the **GNU Lesser General Public License, version 3 or later**: changes to lynx itself stay free, and a program that links lynx must let its users rebuild it with a modified lynx. The terms are in `LICENSE`, the LGPL's own text, and the GPL it builds on is in `COPYING`. Copyright © 2026 vonmusl.
+📄 lynx is free software, and it stays that way: it is under the **GNU Lesser General Public License, version 3 or later**. Changes to lynx itself stay free, and a program that links lynx must let its users rebuild it with a modified lynx. The terms are in `LICENSE`, the LGPL's own text, and the GPL it builds on is in `COPYING`. Copyright © 2026 vonmusl.
