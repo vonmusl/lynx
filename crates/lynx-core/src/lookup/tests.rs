@@ -298,7 +298,7 @@ async fn node_with(name: &str, listen: &str, peers: Vec<LookupPeer>, enabled: bo
     let lookup = Lookup { enabled, peers, deadline: Duration::from_secs(2), ..Lookup::default() };
     let options = Options { listen: listen.parse().unwrap(), table: Table { enabled: false, bootstrap: Vec::new() }, port_mapping: false, opening: Duration::from_secs(3), lookup, ..Options::default() };
     let random: crate::random::SharedRandom = counting();
-    Endpoint::bind_timed(options, credentials(name), lists(), random, None, FAST).await.unwrap_or_else(|error| panic!("binding {name}: {error}"))
+    Endpoint::bind_timed(options, credentials(name), std::sync::Arc::new(lists()), random, FAST).await.unwrap_or_else(|error| panic!("binding {name}: {error}"))
 }
 
 /// The endpoint of the throwaway node `name` on any port of loopback, linking to `peers`.

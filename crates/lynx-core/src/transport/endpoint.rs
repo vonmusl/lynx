@@ -27,11 +27,11 @@ use tokio::sync::{broadcast, mpsc, Mutex as AsyncMutex};
 use tokio::task::JoinHandle;
 use tokio::time::timeout;
 
-use super::admit::{self, Admission, Check};
+use super::admit::{self, Admission};
 use super::{At, Connection, Ended, Error, Event, Events, Known, Places, Side, EVENTS};
 use crate::config::Options;
 use crate::identity::PublicKey;
-use crate::lists::Lists;
+use crate::admission::Admission as Policy;
 use crate::random::SharedRandom;
 use crate::tls::{self, Credentials};
 
@@ -351,7 +351,7 @@ impl std::fmt::Debug for Endpoint {
 impl Endpoint {
     /// The endpoint of [`Endpoint::bind`], its lookup's intervals and lifetimes `timing` — shorter in the
     /// tests.
-    pub(crate) async fn bind_timed(options: Options, credentials: Credentials, lists: Lists, random: SharedRandom, check: Option<Check>, timing: crate::config::LookupTiming) -> Result<Endpoint, Error> {
+    pub(crate) async fn bind_timed(options: Options, credentials: Credentials, policy: Arc<dyn Policy>, random: SharedRandom, timing: crate::config::LookupTiming) -> Result<Endpoint, Error> {
         options.validate()?;
         let address = options.listen;
         #[cfg(feature = "lookup")]
@@ -374,8 +374,8 @@ impl Endpoint {
         tokens.sent(0);
         let server = Arc::new(iroh.create_server_config_builder(alpns(&options, links)).set_transport_config(transport).set_validation_token_config(tokens).build());
         let own = admit::message(credentials.chain()).into();
-        let admission = Admission { lists, alpn: options.alpn.clone(), versions: options.versions.clone(), check, own, prefix: options.prefix };
-        let link_admission = links.then(|| Admission { alpn: crate::config::LOOKUP_PROTOCOL.to_vec(), versions: vec![crate::config::LOOKUP_VERSION], ..admission.clone() });
+        let admission = Admission { policy, alpn: options.alpn.clone(), versions: options.versions.clone(), own, prefix: options.prefix, lookup: false };
+        let link_admission = links.then(|| Admission { alpn: crate::config::LOOKUP_PROTOCOL.to_vec(), versions: vec![crate::config::LOOKUP_VERSION], lookup: true, ..admission.clone() });
         let (events, _) = broadcast::channel(EVENTS);
         let places = Arc::new(Places::new(options.connections));
         let shared = Arc::new(Shared {
@@ -404,10 +404,11 @@ impl Endpoint {
     }
 
     /// An endpoint on `options.listen` — every IPv6 and IPv4 address of the host when it is an
-    /// unspecified IPv6 address —, proving `credentials`, admitting peers by `lists` and, when given,
-    /// `check`, drawing every TLS random byte from `random`. Runs on the current tokio runtime.
-    pub async fn bind(options: Options, credentials: Credentials, lists: Lists, random: SharedRandom, check: Option<Check>) -> Result<Endpoint, Error> {
-        Endpoint::bind_timed(options, credentials, lists, random, check, crate::config::LOOKUP_TIMING).await
+    /// unspecified IPv6 address —, proving `credentials`, admitting peers by `policy` — the lists by
+    /// default (`crate::lists`) —, drawing every TLS random byte from `random`. Runs on the current tokio
+    /// runtime.
+    pub async fn bind(options: Options, credentials: Credentials, policy: Arc<dyn Policy>, random: SharedRandom) -> Result<Endpoint, Error> {
+        Endpoint::bind_timed(options, credentials, policy, random, crate::config::LOOKUP_TIMING).await
     }
 
     /// The key of the node the endpoint proves.

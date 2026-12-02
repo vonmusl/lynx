@@ -33,7 +33,7 @@
 
 🪪 **The address is the key.** A node's identity is an Ed25519 key, and its names carry the key's own leading bits, derived exactly as Yggdrasil derives its addresses: a 120-bit identifier, an IPv6 address — the Unique Local prefix `fd00::/8` by default, or an octet the operator chooses, followed by those 120 bits —, a /64 subnet and a version 8 UUID. A lynx address is Yggdrasil's address for the same key with its first octet replaced. No address can hold a whole key, but each gives the key's first 113 bits or more back, so a key found elsewhere is checked against the address; and none can be claimed without the key: every connection checks the address against the key the handshake proved, and every packet's source against its sender.
 
-📜 **Admission is a chain of keys to a root.** Each network has a root key, made by its operator with any tool they like. A node presents a chain of Ed25519 keys, each signed by the key above it, up to that root or an anchor below it; lynx validates it right after the handshake and admits the node according to a whitelist of groups and a blacklist of keys that can revoke a node, or a whole branch, while it is connected.
+📜 **Admission is a chain of keys to a root.** Each network has a root key, made by its operator with any tool they like. A node presents a chain of Ed25519 keys, each signed by the key above it, up to that root or an anchor below it; lynx checks it right after the handshake and hands it to an admission policy, which decides whom to trust. The default policy is a whitelist of groups and a blacklist of keys that can revoke a node, or a whole branch, while it is connected; an application may plug in any other scheme over the chains — lynx's library is a meta-protocol, and the VPN one composition of it.
 
 🛰️ **Direct paths first, no server needed.** Peers talk to each other directly over UDP. A node publishes its addresses in the public Mainline distributed table under a record its key signs, so another can find it knowing only its key, and asks its router to map its port. Relays are planned, and will carry only the end-to-end cipher: a relay never decrypts what passes through it.
 
@@ -47,7 +47,7 @@
 
 | Crate | What it is |
 |---|---|
-| `lynx-core` | The library: identity, chains of keys, the whitelist and the blacklist, the transport on iroh, and the lookup among nodes |
+| `lynx-core` | The library: identity, chains of keys, admission as a pluggable policy with the whitelist and the blacklist as its default, the transport on iroh, and the lookup among nodes |
 | `lynx-vpn` | The VPN, built as the binary `lynx`: the tunnel device, routing between addresses and peers, and the command line |
 
 ---

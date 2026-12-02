@@ -259,6 +259,16 @@ impl Chain {
         self.links.first().map(Link::key)
     }
 
+    /// Whether every link is sound on its own (FR-010): its signature verified, strictly, under the key
+    /// above it names — with no authority given, so that an admission policy is only ever shown a sound
+    /// chain. The links already follow on, or the chain could not have been made.
+    pub fn check(&self) -> Result<(), Error> {
+        match self.links.iter().enumerate().find(|(_, link)| !link.verifies()) {
+            Some((place, link)) => Err(Error::Signature { place, above: link.above.id() }),
+            None => Ok(()),
+        }
+    }
+
     /// The path by which this chain grants `leaf` the trust of `authority`, within `depth` signatures
     /// (FR-002, FR-003, FR-005): `leaf` the authority itself at every depth; otherwise the chain's leaf
     /// must be `leaf`, and each link's signature must verify, strictly, until the link whose key above is

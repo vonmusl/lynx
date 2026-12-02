@@ -131,6 +131,22 @@ fn forged_moved_and_foreign_links_do_not_verify() {
     assert!(matches!(moved.validate(&key("node-a"), &key("root"), 2), Err(Error::Signature { place: 0, .. })));
 }
 
+/// FR-010: every link is checked on its own, with no authority: a sound chain passes, whoever its root;
+/// a forged, moved or foreign link fails at its place.
+#[test]
+fn every_link_is_checked_with_no_authority() {
+    for name in ["node-a", "node-c", "stranger", "deep-leaf", "direct"] {
+        assert!(chain(name).check().is_ok(), "{name}");
+    }
+    assert!(Chain::empty().check().is_ok());
+    for name in ["forged.link", "other-context.link"] {
+        let chain = Chain::new(vec![link(name), link("anchor.link")]).unwrap();
+        assert!(matches!(chain.check(), Err(Error::Signature { place: 0, .. })), "{name}");
+    }
+    let moved = Chain::new(vec![link("moved.link"), link("anchor2.link")]).unwrap();
+    assert!(matches!(moved.check(), Err(Error::Signature { place: 0, .. })));
+}
+
 /// FR-002: links that do not follow on are refused before any signature is checked.
 #[test]
 fn links_that_do_not_follow_on_are_refused() {

@@ -94,10 +94,10 @@ closed as revoked, and a new dial refused.
   - **Standard**: [NIST-800-53] SI-11 (clause not verified)
   - **Code**: `crates/lynx-core/src/lists/mod.rs`
   - **Test**: `crates/lynx-core/src/lists/tests.rs`
-- **FR-006** `[pending]` — The system MUST offer the whitelist and the blacklist together as an admission policy (`specs/004-transport`, FR-028): judging a candidate as FR-001 and FR-002 say, whatever its use, refusing with code 1 a chain that fits no group and with code 2 a peer whose path holds a blocked key; and revoking or moving the peer of an open connection as FR-003 says.
+- **FR-006** `[implemented]` — The system MUST offer the whitelist and the blacklist together as an admission policy (`specs/004-transport`, FR-028): judging a candidate as FR-001 and FR-002 say, whatever its use, refusing with code 1 a chain that fits no group and with code 2 a peer whose path holds a blocked key; and revoking or moving the peer of an open connection as FR-003 says.
   - **Standard**: —
-  - **Code**: —
-  - **Test**: —
+  - **Code**: `crates/lynx-core/src/lists/mod.rs`
+  - **Test**: `crates/lynx-core/src/lists/tests.rs`
 
 ### Key Entities
 

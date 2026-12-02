@@ -177,7 +177,7 @@ timeout and see the connection end as silent.
   - **Standard**: [RFC-8446] §4.4.2 (clause not verified)
   - **Code**: `crates/lynx-core/src/tls/mod.rs`, `crates/lynx-core/src/transport/endpoint.rs`
   - **Test**: `crates/lynx-core/src/tls/tests.rs`
-- **FR-004** `[pending]` — The system MUST, right after the handshake and before any application data, have each end send its chain to the other as one bounded message on the connection's first stream; refuse a chain that does not read, whose links do not each verify (`specs/002-chains`), or whose leaf's key is not the key the handshake proved; hand the proven key, the chain and the use — the application's protocol and version, or a link of the lookup (`specs/007-lookup`) — to the admission policy the application gives (FR-028), admitting the peer into the group it names; and close a connection that is not admitted, with the policy's refusal code, before the application learns of it, the other end learning the refusal.
+- **FR-004** `[implemented]` — The system MUST, right after the handshake and before any application data, have each end send its chain to the other as one bounded message on the connection's first stream; refuse a chain that does not read, whose links do not each verify (`specs/002-chains`), or whose leaf's key is not the key the handshake proved; hand the proven key, the chain and the use — the application's protocol and version, or a link of the lookup (`specs/007-lookup`) — to the admission policy the application gives (FR-028), admitting the peer into the group it names; and close a connection that is not admitted, with the policy's refusal code, before the application learns of it, the other end learning the refusal.
   - **Standard**: [RFC-8446] §4.4.3 (clause not verified)
   - **Code**: `crates/lynx-core/src/transport/admit.rs`
   - **Test**: `crates/lynx-core/src/transport/admit.rs`, `crates/lynx-core/src/transport/tests.rs`
@@ -249,18 +249,18 @@ timeout and see the connection end as silent.
   - **Standard**: [RFC-6887] (clause not verified)
   - **Code**: `crates/lynx-core/src/transport/endpoint.rs`
   - **Test**: no test
-- **FR-028** `[pending]` — The system MUST take as admission policy any implementation of an interface it declares, which, given a candidate — the proven key, its checked chain and the use —, admits it into a group or refuses it with a code from 0 to 65 535 and a reason; and which, once it admitted a peer, may at any time while the connection is open revoke it, the connection then closed as revoked with the policy's reason, or move it to another group, the application then told; and stop following the connection once it ends.
+- **FR-028** `[implemented]` — The system MUST take as admission policy any implementation of an interface it declares, which, given a candidate — the proven key, its checked chain and the use —, admits it into a group or refuses it with a code from 0 to 65 535 and a reason; and which, once it admitted a peer, may at any time while the connection is open revoke it, the connection then closed as revoked with the policy's reason, or move it to another group, the application then told; and stop following the connection once it ends.
   - **Standard**: [NIST-800-53] AC-2 (clause not verified)
-  - **Code**: —
-  - **Test**: —
-- **FR-029** `[pending]` — The system MUST offer a stack of admission policies: every layer judges the candidate in order, the first refusal ends the judgement with that layer's refusal, the first layer's group names the peer, any layer may later revoke it, and only the first layer's regrouping moves it; and an empty stack admits no one.
+  - **Code**: `crates/lynx-core/src/admission/mod.rs`, `crates/lynx-core/src/transport/admit.rs`, `crates/lynx-core/src/transport/mod.rs`
+  - **Test**: `crates/lynx-core/src/admission/tests.rs`, `crates/lynx-core/src/transport/tests.rs`
+- **FR-029** `[implemented]` — The system MUST offer a stack of admission policies: every layer judges the candidate in order, the first refusal ends the judgement with that layer's refusal, the first layer's group names the peer, any layer may later revoke it, and only the first layer's regrouping moves it; and an empty stack admits no one.
   - **Standard**: —
-  - **Code**: —
-  - **Test**: —
-- **FR-030** `[pending]` — The system MUST offer an admission policy made of a function the application gives, which judges each candidate once and never revokes or moves a peer afterwards.
+  - **Code**: `crates/lynx-core/src/admission/mod.rs`
+  - **Test**: `crates/lynx-core/src/admission/tests.rs`, `crates/lynx-core/src/transport/tests.rs`
+- **FR-030** `[implemented]` — The system MUST offer an admission policy made of a function the application gives, which judges each candidate once and never revokes or moves a peer afterwards.
   - **Standard**: —
-  - **Code**: —
-  - **Test**: —
+  - **Code**: `crates/lynx-core/src/admission/mod.rs`
+  - **Test**: `crates/lynx-core/src/admission/tests.rs`, `crates/lynx-core/src/transport/tests.rs`
 
 ### Key Entities
 
@@ -355,3 +355,4 @@ timeout and see the connection end as silent.
 
 - [`docs/tls.md`](../../docs/tls.md) — the TLS profile and the hybrid key exchange
 - [`docs/transport.md`](../../docs/transport.md) — the endpoint, admission, connections, streams, datagrams, the public table and keep-alive
+- [`docs/admission.md`](../../docs/admission.md) — the admission policy: the candidate, refusals and their codes, the stack and the function policy

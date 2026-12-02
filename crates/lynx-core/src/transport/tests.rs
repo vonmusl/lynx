@@ -9,7 +9,8 @@ use std::time::Duration;
 use super::*;
 use crate::chain::tests::{chain, key};
 use crate::config::{Options, Table};
-use crate::lists::{Blacklist, Group, GroupName, Lists, Whitelist};
+use crate::admission::{Admission, Judge, Refused, Stack, NO_POLICY};
+use crate::lists::{Blacklist, Group, GroupName, Lists, Whitelist, BLOCKED, NO_GROUP};
 use crate::random::SharedRandom;
 use crate::tls::tests::{counting, credentials, identity};
 
@@ -23,15 +24,15 @@ fn lists() -> Lists {
     Lists::new(Whitelist::new(vec![Group::new(key("root"), 2, GroupName(0))]), Blacklist::default())
 }
 
-/// The endpoint of the throwaway node `name`, with `options`, `lists` and `check`.
-async fn endpoint_with(name: &str, options: Options, lists: Lists, check: Option<Check>) -> Endpoint {
+/// The endpoint of the throwaway node `name`, with `options`, admitting by `policy`.
+async fn endpoint_with(name: &str, options: Options, policy: Arc<dyn Admission>) -> Endpoint {
     let random: SharedRandom = counting();
-    Endpoint::bind(options, credentials(name), lists, random, check).await.unwrap_or_else(|error| panic!("binding {name}: {error}"))
+    Endpoint::bind(options, credentials(name), policy, random).await.unwrap_or_else(|error| panic!("binding {name}: {error}"))
 }
 
 /// The endpoint of the throwaway node `name`, with the tests' options and lists.
 async fn endpoint(name: &str) -> Endpoint {
-    endpoint_with(name, options(), lists(), None).await
+    endpoint_with(name, options(), Arc::new(lists())).await
 }
 
 /// Where `endpoint` is reached on loopback.
@@ -53,7 +54,7 @@ async fn connect(dialing: &Endpoint, accepting: &Endpoint, name: &str) -> (Conne
 async fn two_endpoints_connect_both_ways() {
     let yggdrasil = Prefix::new(0x02).unwrap();
     let a = endpoint("node-a").await;
-    let b = endpoint_with("node-b", Options { prefix: yggdrasil, ..options() }, lists(), None).await;
+    let b = endpoint_with("node-b", Options { prefix: yggdrasil, ..options() }, Arc::new(lists())).await;
     let (to_b, from_a) = connect(&a, &b, "node-b").await;
     assert_eq!(to_b.peer().public_key(), key("node-b"));
     assert_eq!(to_b.peer().address(), key("node-b").id().address(Prefix::DEFAULT));
@@ -84,13 +85,13 @@ async fn a_dial_answered_by_another_key_fails() {
 async fn a_stranger_is_refused_at_admission() {
     let b = endpoint("node-b").await;
     let mut events = b.events();
-    let stranger = endpoint_with("stranger", options(), lists(), None).await;
+    let stranger = endpoint_with("stranger", options(), Arc::new(lists())).await;
     let error = stranger.dial(key("node-b"), &at(&b)).await.unwrap_err();
-    assert_eq!(error.refusal(), Some(Refusal::NoGroup), "{error}");
+    assert_eq!(error.refusal(), Some(Refusal::Policy(NO_GROUP)), "{error}");
     loop {
         match tokio::time::timeout(Duration::from_secs(5), events.next()).await.unwrap().unwrap() {
             Event::NotAdmitted { refusal, .. } => {
-                assert_eq!(refusal, Some(Refusal::NoGroup));
+                assert_eq!(refusal, Some(Refusal::Policy(NO_GROUP)));
                 break;
             }
             Event::Opened { .. } => panic!("a stranger was admitted"),
@@ -105,34 +106,48 @@ async fn a_chain_for_another_key_is_refused() {
     let b = endpoint("node-b").await;
     let forged = crate::tls::Credentials::forged(chain("node-c"), identity("node-a"));
     let random: SharedRandom = counting();
-    let a = Endpoint::bind(options(), forged, lists(), random, None).await.unwrap();
+    let a = Endpoint::bind(options(), forged, Arc::new(lists()), random).await.unwrap();
     let error = a.dial(key("node-b"), &at(&b)).await.unwrap_err();
     assert_eq!(error.refusal(), Some(Refusal::LeafNotProven), "{error}");
 }
 
-/// FR-004: a peer with a blocked key on its path, or one the application's check refuses, is refused.
+/// FR-004, FR-028 to FR-030: a peer with a blocked key on its path is refused with the lists' code; a
+/// stack of the lists and a function refuses with the function's own code a peer the lists admit; the
+/// accepting end keeps the reason, the dialing end learns the code; an empty stack admits no one.
 #[tokio::test(flavor = "multi_thread")]
-async fn the_blacklist_and_the_check_refuse() {
+async fn policies_refuse_with_their_codes() {
     let blocking = Lists::new(Whitelist::new(vec![Group::new(key("root"), 2, GroupName(0))]), Blacklist::new([key("anchor")]));
-    let b = endpoint_with("node-b", options(), blocking, None).await;
+    let b = endpoint_with("node-b", options(), Arc::new(blocking)).await;
     let a = endpoint("node-a").await;
-    assert_eq!(a.dial(key("node-b"), &at(&b)).await.unwrap_err().refusal(), Some(Refusal::Blocked));
-    let check: Check = Arc::new(|peer: &Peer| if peer.public_key() == key("node-a") { Err(42) } else { Ok(()) });
-    let c = endpoint_with("node-c", options(), lists(), Some(check)).await;
-    assert_eq!(a.dial(key("node-c"), &at(&c)).await.unwrap_err().refusal(), Some(Refusal::Check));
+    assert_eq!(a.dial(key("node-b"), &at(&b)).await.unwrap_err().refusal(), Some(Refusal::Policy(BLOCKED)));
+    let not_a = Judge::new(|candidate: &crate::admission::Candidate| if candidate.key() == key("node-a") { Err(Refused::new(42, "node-a is not wanted here")) } else { Ok(GroupName(0)) });
+    let stacked = Stack::new(vec![Arc::new(lists()), Arc::new(not_a)]);
+    let c = endpoint_with("node-c", options(), Arc::new(stacked)).await;
+    let mut events = c.events();
+    assert_eq!(a.dial(key("node-c"), &at(&c)).await.unwrap_err().refusal(), Some(Refusal::Policy(42)));
+    let refused = loop {
+        match tokio::time::timeout(Duration::from_secs(5), events.next()).await.unwrap().unwrap() {
+            Event::NotAdmitted { refusal, .. } => break refusal,
+            Event::Opened { .. } => panic!("node-a was admitted"),
+            _ => {}
+        }
+    };
+    assert_eq!(refused, Some(Refusal::Policy(42)));
+    let nobody = endpoint_with("node-b", options(), Arc::new(Stack::new(Vec::new()))).await;
+    assert_eq!(a.dial(key("node-b"), &at(&nobody)).await.unwrap_err().refusal(), Some(Refusal::Policy(NO_POLICY)));
 }
 
 /// FR-005: the newest version both speak is agreed; with none in common, the handshake refuses.
 #[tokio::test(flavor = "multi_thread")]
 async fn versions_are_agreed_in_the_handshake() {
-    let b = endpoint_with("node-b", Options { versions: vec![3, 2, 1], ..options() }, lists(), None).await;
-    let a = endpoint_with("node-a", Options { versions: vec![2, 1], ..options() }, lists(), None).await;
+    let b = endpoint_with("node-b", Options { versions: vec![3, 2, 1], ..options() }, Arc::new(lists())).await;
+    let a = endpoint_with("node-a", Options { versions: vec![2, 1], ..options() }, Arc::new(lists())).await;
     let (to_b, from_a) = connect(&a, &b, "node-b").await;
     assert_eq!((to_b.version(), from_a.version()), (2, 2));
     // With no version in common, the accepting end refuses in the handshake; the dialing end learns it
     // by its alert, or — the transport not always passing that alert on — at its opening deadline.
     let mut events = b.events();
-    let old = endpoint_with("node-c", Options { versions: vec![9], opening: Duration::from_secs(3), ..options() }, lists(), None).await;
+    let old = endpoint_with("node-c", Options { versions: vec![9], opening: Duration::from_secs(3), ..options() }, Arc::new(lists())).await;
     let error = old.dial(key("node-b"), &at(&b)).await.unwrap_err();
     assert!(matches!(error, Error::Versions { .. } | Error::Timeout { .. }), "{error}");
     loop {
@@ -151,8 +166,8 @@ async fn versions_are_agreed_in_the_handshake() {
 /// sending.
 #[tokio::test(flavor = "multi_thread")]
 async fn messages_go_whole_on_tagged_streams() {
-    let b = endpoint_with("node-b", Options { message: 1024, ..options() }, lists(), None).await;
-    let a = endpoint_with("node-a", Options { message: 1024, ..options() }, lists(), None).await;
+    let b = endpoint_with("node-b", Options { message: 1024, ..options() }, Arc::new(lists())).await;
+    let a = endpoint_with("node-a", Options { message: 1024, ..options() }, Arc::new(lists())).await;
     let (to_b, from_a) = connect(&a, &b, "node-b").await;
     let mut stream = to_b.open(7).await.unwrap();
     stream.send(&[b"one", &[9u8; 1000], b"three"]).await.unwrap();
@@ -183,7 +198,7 @@ async fn datagrams_go_whole_or_not_at_all() {
 /// FR-013: a dial over the connection cap is refused before its handshake, and published.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_dial_over_the_cap_is_refused() {
-    let b = endpoint_with("node-b", Options { connections: 1, ..options() }, lists(), None).await;
+    let b = endpoint_with("node-b", Options { connections: 1, ..options() }, Arc::new(lists())).await;
     let mut events = b.events();
     let (a, c) = (endpoint("node-a").await, endpoint("node-c").await);
     let (_held, _accepted) = connect(&a, &b, "node-b").await;
@@ -206,7 +221,7 @@ async fn a_dial_over_the_cap_is_refused() {
 #[tokio::test(flavor = "multi_thread")]
 async fn connections_end_as_they_should() {
     let lists_b = lists();
-    let b = endpoint_with("node-b", options(), lists_b.clone(), None).await;
+    let b = endpoint_with("node-b", options(), Arc::new(lists_b.clone())).await;
     let a = endpoint("node-a").await;
     let (to_b, from_a) = connect(&a, &b, "node-b").await;
     lists_b.set_black(Blacklist::new([key("node-a")]));
@@ -223,7 +238,7 @@ async fn connections_end_as_they_should() {
 async fn the_handshake_draws_from_the_instances_generator() {
     let generator = counting();
     let random: SharedRandom = generator.clone();
-    let a = Endpoint::bind(options(), credentials("node-a"), lists(), random, None).await.unwrap();
+    let a = Endpoint::bind(options(), credentials("node-a"), Arc::new(lists()), random).await.unwrap();
     let b = endpoint("node-b").await;
     let before = generator.0.load(Ordering::SeqCst);
     let _ = connect(&a, &b, "node-b").await;
@@ -273,8 +288,8 @@ async fn no_session_is_resumed() {
 async fn a_node_is_found_in_the_table_by_its_key() {
     let (_testnet, bootstrap) = table::loopback_table().await;
     let table = Table { enabled: true, bootstrap };
-    let b = endpoint_with("node-b", Options { table: table.clone(), ..options() }, lists(), None).await;
-    let a = endpoint_with("node-a", Options { table, ..options() }, lists(), None).await;
+    let b = endpoint_with("node-b", Options { table: table.clone(), ..options() }, Arc::new(lists())).await;
+    let a = endpoint_with("node-a", Options { table, ..options() }, Arc::new(lists())).await;
     let accepting = tokio::spawn(async move {
         let connection = b.accept().await;
         (b, connection)

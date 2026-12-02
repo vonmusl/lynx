@@ -112,10 +112,10 @@ validate both.
   - **Standard**: [NIST-800-53] SI-11 (clause not verified)
   - **Code**: `crates/lynx-core/src/chain/mod.rs`
   - **Test**: `crates/lynx-core/src/chain/tests.rs`
-- **FR-010** `[pending]` — The system MUST check every link of a chain on its own — the links following on, each link's signature verified strictly under the key above it names, over the bytes FR-002 gives — with no authority given, so that a chain is known sound before any admission policy judges whom it reaches.
+- **FR-010** `[implemented]` — The system MUST check every link of a chain on its own — the links following on, each link's signature verified strictly under the key above it names, over the bytes FR-002 gives — with no authority given, so that a chain is known sound before any admission policy judges whom it reaches.
   - **Standard**: [RFC-8032] §5.1.7 (clause not verified)
-  - **Code**: —
-  - **Test**: —
+  - **Code**: `crates/lynx-core/src/chain/mod.rs`, `crates/lynx-core/src/transport/admit.rs`
+  - **Test**: `crates/lynx-core/src/chain/tests.rs`
 
 ### The bytes of a link
 

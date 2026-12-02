@@ -18,9 +18,3 @@
 
 | Specification | Requirement | What the specification requires | What the code does today | Why it is open |
 |---|---|---|---|---|
-| `002-chains` | FR-010 | Every link of a chain checked on its own, with no authority given | Links are checked only while validating against an authority | Feature 008, admission as a pluggable policy, in progress |
-| `003-membership` | FR-006 | The lists offered as an admission policy, refusing with codes 1 and 2 | The lists are the only admission, wired into the transport | Feature 008, admission as a pluggable policy, in progress |
-| `004-transport` | FR-004 | Admission checks the chain's links and leaf, then hands the candidate to the policy the application gives | Admission judges by the lists and the application's check, fixed | Feature 008, admission as a pluggable policy, in progress |
-| `004-transport` | FR-028 | An admission interface: admit into a group or refuse with a code; revoke or regroup later | No such interface | Feature 008, admission as a pluggable policy, in progress |
-| `004-transport` | FR-029 | A stack of policies; an empty one admits no one | No such stack | Feature 008, admission as a pluggable policy, in progress |
-| `004-transport` | FR-030 | A policy made of a function, judging once | A fixed check after the lists | Feature 008, admission as a pluggable policy, in progress |
