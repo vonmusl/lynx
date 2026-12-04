@@ -67,13 +67,13 @@ Each tenet, the goals it motivates, and the principles that carry it into the sp
 
 | Tenet | Goals | Principles |
 |---|---|---|
-| T1 Your computers are yours to reach | G1, G2, G4, G6 | VII, VIII |
+| T1 Your computers are yours to reach | G1, G2, G4, G6 | III, VII, VIII |
 | T2 No trusted third party | G2, G3, G6 | III, V, VI, VIII |
 | T3 The network belongs to its owner | G3, G6 | I, V |
-| T4 Free as in freedom | G5 | I, IX |
+| T4 Free as in freedom | G5 | I, III, IX |
 | T5 No center, no hierarchy | G1, G4 | VII, VIII |
 | T6 Every machine its own address | G1, G4 | VII |
-| T7 Direct and simple | G2, G5 | I, VIII, IX, XI, XIII |
+| T7 Direct and simple | G2, G5 | I, III, VIII, IX, XI, XIII |
 | T8 Secure without compromise, and honest | G2, G3, G7 | II, III, IV, V, VI, X, XI, XII |
 
 ## Core Principles
@@ -130,54 +130,89 @@ decision in another.
 **From the philosophy** — T8; G7: security without compromise means an ambiguity never turns into
 access, and honesty means an error says so instead of being covered by a guess.
 
-### III. Bernstein Cryptography, Always the Strongest
+### III. The Strongest by Default, the Choice Left to the Application
 
-lynx uses **Daniel J. Bernstein's primitives** and the strongest construction available, always.
-The list is closed:
+lynx ships one **default profile** — the strongest construction it can stand behind, on the soundest
+implementation it can find — and lets whoever builds on it choose otherwise, wherever the choice does
+not touch identity. The default profile:
 
-| For what | Primitive | Reference |
+| For what | Default | Reference |
 |---|---|---|
-| Authenticated cipher on every connection | ChaCha20-Poly1305, the only TLS 1.3 suite | [RFC-8439] · [RFC-8446] · [DJB-CHACHA] · [DJB-POLY1305] |
-| Key exchange on every connection | sntrup761 + X25519, hybrid — post-quantum and classical together, the only group accepted | [NTRU-PRIME] · [SNTRUP-SSH] · [DJB-CURVE25519] · [RFC-7748] |
-| Node keys, signatures and the links of a chain | Ed25519 | [DJB-ED25519] · [RFC-8032] |
+| Authenticated cipher on every connection | ChaCha20-Poly1305 first, then AES-256-GCM — both of 256-bit keys, the larger margin against a quantum computer; AES-128-GCM only by an application's explicit choice | [RFC-8439] · [RFC-8446] · [DJB-CHACHA] · [DJB-POLY1305] |
+| Key exchange on every connection | X25519MLKEM768 first — ML-KEM-768 and X25519 together, post-quantum and classical at once —, then X25519 alone, for a peer that has no post-quantum group | [FIPS-203] · [TLS-MLKEM] · [DJB-CURVE25519] · [RFC-7748] |
+| The implementation of both | AWS-LC, through aws-lc-rs: formally verified ML-KEM, a FIPS 140-3 validated module | [LIT-AWS-LC] |
+| Node keys, signatures and the links of a chain | Ed25519 — fixed, never a choice | [DJB-ED25519] · [RFC-8032] |
 | Hashing, key derivation, keyed hashing | BLAKE3, whose compression is ChaCha's quarter round | [BLAKE3] |
 | Random bytes | the generator the application supplies through lynx's randomness interface — the operating system's by default — for every draw lynx and its TLS make | [RFC-4086] |
 
-- **Bernstein first.** Where there is a choice, a Bernstein primitive wins over one designed by
-  **NIST** or the **NSA**: the public record supports that trust — a generator designed by the NSA
-  and standardized by NIST carried a back door ([LIT-DUAL-EC]), and NIST's curves grow from seeds
-  never explained ([LIT-SAFECURVES]). A NIST document is cited for practice, never to choose an
-  algorithm.
-- **Always the strongest.** Between two constructions, the stronger wins, even when it costs a
-  dependency or some performance. There is no weaker suite "for compatibility": no AES beyond the
-  written exceptions below, no RSA, no NIST curve in a key exchange, no TLS before 1.3.
+- **The strongest first, and negotiated.** An endpoint offers exactly what it is configured to offer,
+  in its order of preference — post-quantum key exchanges always before classical ones, and ciphers of
+  256-bit keys alone by default —, and TLS 1.3 agrees the first both ends support, a choice its
+  signed transcript keeps anyone in between from lowering. The accepting end agrees in its own order,
+  not the dialer's, so a node prefers what it ranks first whichever end dials. Between two lynx nodes
+  that is always the post-quantum hybrid and ChaCha20-Poly1305; what comes after them in the default
+  only serves a peer that has nothing better, and is never chosen over them. Between constructions,
+  lynx's default ranks the stronger first, even when it costs a dependency or some performance. There
+  is no RSA and no TLS before 1.3, ever.
+- **Bernstein's primitives, where the choice is free.** Where two constructions are equally sound, a
+  primitive of Daniel J. Bernstein's wins: the public record supports that trust — a generator designed
+  by the NSA and standardized by NIST carried a back door ([LIT-DUAL-EC]), and NIST's curves grow from
+  seeds never explained ([LIT-SAFECURVES]). So the default cipher ranked first is ChaCha20-Poly1305,
+  its classical key exchange X25519, its signatures Ed25519; no NIST curve is in the default between
+  peers.
+- **ML-KEM, by the maintainer's choice.** The post-quantum half of the default key exchange is
+  ML-KEM-768. It is trusted for what can be checked in public — years of open cryptanalysis, and an
+  implementation formally verified and validated — and never for the institution that standardized it.
+  It always runs beside X25519, so a failure of either half alone exposes nothing: a theoretical,
+  quantum-only result against structured lattices published in 2026 reaches neither ML-KEM's
+  parameters in practice nor X25519.
+- **The choice is the application's.** The key exchange and the cipher suite are pluggable. An
+  application may list, in its order of preference, any of the TLS 1.3 key exchanges and cipher suites
+  lynx offers — those of its backend, NIST curves and AES-GCM among them, and lynx's own sntrup761 +
+  X25519 hybrid ([NTRU-PRIME] · [SNTRUP-SSH]) — or plug in an implementation of its own through
+  lynx's interfaces, with whatever code and generator it trusts. What an application chooses is its
+  own; lynx states what each choice is, and never weakens one silently. The version (TLS 1.3, QUIC
+  version 1) and the proof of identity (Ed25519 raw public keys, which addresses and chains rest on)
+  are never pluggable.
+- **The transport's servers speak their own standard.** The TLS lynx speaks to the servers of its
+  transport's ecosystem — relays, their address discovery, DNS over HTTPS — is not a connection
+  between peers: it carries what two peers have already encrypted end to end, or questions that are
+  public anyway. It has a profile of its own, apart from the peers': by default the backend's standard
+  one less AES-128-GCM — TLS 1.3, ChaCha20-Poly1305 first among its suites, X25519MLKEM768 first among
+  its key exchanges, the Web PKI's signatures —, so that lynx works with the transport's stock servers,
+  as the transport itself does ([LIT-IROH]); an application may narrow it or replace it, at the cost
+  of that compatibility.
 - **What a protocol fixes is accepted, and only that.** The hash a reused protocol fixes is accepted
-  as part of it: SHA-256 in the key schedule of the TLS 1.3 ChaCha20-Poly1305 suite ([RFC-8446]);
-  and QUIC's Initial and Retry packets, protected with
-  AES-128-GCM under keys derived from public values ([RFC-9001] §5.2, §5.8), which carry only what
-  the TLS handshake already sends without secrecy.
-- **Any other exception is written.** A primitive outside the list enters only where an outside
-  party demands it and there is no alternative, or by the maintainer's decision; each is an entry in
-  the *Accepted Deviations* of the specification that uses it.
+  as part of it: SHA-256 or SHA-384 in the key schedule of the TLS 1.3 suite chosen ([RFC-8446]); and
+  QUIC's Initial and Retry packets, protected with AES-128-GCM under keys derived from public values
+  ([RFC-9001] §5.2, §5.8), which carry only what the TLS handshake already sends without secrecy.
+- **Any other exception is written.** Wherever lynx's own default or built-in options depart from this
+  principle — a draw that does not come through the randomness interface, an implementation without
+  an audit — it is an entry in the *Accepted Deviations* of the specification that uses it.
 - **The transport's own draws are written too.** The random bytes the transport and its QUIC stack
-  draw for themselves — connection identifiers, tokens, path probes — come from their generator,
-  seeded by the operating system, and not through lynx's randomness interface; that is an Accepted
-  Deviation of the specification that uses the transport.
+  draw for themselves — connection identifiers, tokens, path probes — and those the backend draws for
+  the key shares of its own groups come from their generators, seeded by the operating system, and not
+  through lynx's randomness interface; each is an Accepted Deviation of the specification that uses it.
 - **One cipher on traffic.** Traffic between two peers carries only the end-to-end cipher between
   them. A hop of the path — a relay — authenticates whoever arrives by its key and takes the request;
   what passes it afterwards goes through untouched: the hop does not decrypt, check or encrypt it
   again. The one exception is the relay's own outer TLS, which carries already-encrypted packets
   where the network refuses UDP, written in the specification that adds relays.
-- **One place per primitive.** Each primitive lives in one module of `lynx-core`; replacing it is a
-  change to that place ([ETSI-303-645] §5.5-3).
+- **One place per primitive.** Each primitive, and each pluggable interface, lives in one module of
+  `lynx-core`; replacing it is a change to that place ([ETSI-303-645] §5.5-3).
 
-**Why:** the cryptography is what separates a peer's traffic from whoever should not have it. It is
-chosen by trust in the design and the origin, not by what is most common.
+**Why:** the cryptography is what separates a peer's traffic from whoever should not have it. The
+default is chosen by trust in the design and in the implementation, not by what is most common; the
+choice is left open because no one profile fits every network, and new constructions will come.
 
-**From the philosophy** — T2, T8; G7: the strongest means available is what "without compromise"
-asks (T8); and trusting a primitive because of the institution that blessed it would bring back the
-trusted third party lynx exists to remove (T2) — so trust is earned by a design whose every constant
-is justified in public, and lost by a history like Dual EC's.
+**From the philosophy** — T1, T2, T4, T7, T8; G2, G5, G7: the strongest means available, preferred by
+default and lowered by no one in between, is what "without compromise" asks (T8); trusting a primitive
+because of the institution that blessed it would bring back the trusted third party lynx exists to
+remove (T2) — so trust is earned in public, by a design whose constants are justified and an
+implementation that is verified; the transport's stock servers stay usable, so lynx reaches wherever
+its transport does (T1); and the core holds the mechanisms while the choices are left to whoever builds
+on it, free to plug in any construction they trust (T4, T7, G5) — except the proof of identity, which
+everything else rests on.
 
 ### IV. Audited First
 
@@ -190,6 +225,8 @@ the safeguard, and the migration path to an audited implementation.
   stack without asking the maintainer first, with its audit status.
 - A pinned version of a cryptographic crate changes only by the maintainer's decision, with the
   reason.
+- An implementation an application plugs in through lynx's interfaces (Principle III) is the
+  application's, and so is its audit; lynx's default and built-in options hold to this principle.
 - The move to an audited backend is a decision the maintainer takes on its own schedule; until then
   the accepted deviations stand, each one written.
 
@@ -233,10 +270,10 @@ trust is theirs to say (T3, G3); one key per purpose keeps a leak from becoming 
 ### VI. Every Wire Encrypted and Mutually Authenticated
 
 Every connection is **QUIC whose handshake is mutual TLS 1.3 with raw public keys** ([RFC-7250]):
-each end proves its Ed25519 key. The only suite is ChaCha20-Poly1305 and the key
-exchange is sntrup761 + X25519 ([RFC-8446] §4.2.7, §4.3.2). Every use names its application protocol
-and its version, no session is resumed, no early data is sent, and no server name travels in the
-clear.
+each end proves its Ed25519 key. The cipher suite and the key exchange are the default profile's, or
+those the application chose (Principle III; [RFC-8446] §4.2.7, §4.3.2). Every use names its
+application protocol and its version, no session is resumed, no early data is sent, and no server
+name travels in the clear.
 
 - **Identity is the handshake's, and only its.** Who the other end is comes from the key the
   handshake proved, and from nothing else; no protocol running on top carries an identity, proof or
@@ -404,8 +441,9 @@ the simple design, and the one a foundation can be built on without waste.
 
 They admit no exception, and every plan is checked against each one.
 
-1. **Only the primitives of Principle III.** Any other is an exception accepted by the maintainer
-   and written in *Accepted Deviations*.
+1. **Only the primitives of Principle III, in lynx's default and built-in options.** Any other is an
+   exception accepted by the maintainer and written in *Accepted Deviations*; what an application
+   plugs in through lynx's interfaces is its own.
 2. **No cryptographic implementation without a public audit enters without the maintainer's
    decision** (Principle IV), and none is replaced without asking.
 3. **lynx persists nothing and generates no identity** (Principles I and V): no file written by
@@ -568,4 +606,4 @@ violation passes only when justified in *Complexity Tracking* and accepted by th
 day-to-day working rules — commands, code conventions, the PR process — are in
 [`AGENTS.md`](../../AGENTS.md), which is subordinate to this document.
 
-**Version**: 4.1.0 | **Ratified**: 2026-11-30 | **Last Amended**: 2026-12-02
+**Version**: 5.0.0 | **Ratified**: 2026-11-30 | **Last Amended**: 2026-12-02

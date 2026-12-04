@@ -27,3 +27,4 @@ opt-level = 3
 [patch.crates-io]
 iroh = { path = ".build/patched/iroh-1.5.0" }
 iroh-relay = { path = ".build/patched/iroh-relay-1.5.0" }
+rustls = { path = ".build/patched/rustls-0.23.46" }

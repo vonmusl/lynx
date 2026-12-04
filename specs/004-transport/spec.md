@@ -5,21 +5,22 @@
 ## Purpose and Scope
 
 Two lynx nodes talk over the connections of a peer-to-peer transport, iroh's protocol: QUIC whose
-handshake is mutual TLS 1.3 with raw public keys, one cipher suite, one post-quantum
-hybrid key exchange and one signature scheme. A node has one **endpoint**, bound to one UDP port,
-from which it dials peers by their key and accepts them. Right after the handshake the two ends
-exchange their chains of keys, check them, and hand each other to the **admission policy** the
-application plugs in, which admits or refuses; only then does the application see the connection,
-which carries messages on streams and packets as datagrams until silence, a close or a revocation
-ends it. A node can be found with no server at all: it publishes its addresses in a public
-distributed table, under a record its own key signs.
+handshake is mutual TLS 1.3 with raw public keys, a cipher suite and a key exchange — lynx's default
+profile, those the application chose, or the application's own — and one signature scheme, Ed25519.
+A node has one **endpoint**, bound to one UDP port, from which it dials peers by their key and
+accepts them. Right after the handshake the two ends exchange their chains of keys, check them, and
+hand each other to the **admission policy** the application plugs in, which admits or refuses; only
+then does the application see the connection, which carries messages on streams and packets as
+datagrams until silence, a close or a revocation ends it. A node can be found with no server at all:
+it publishes its addresses in a public distributed table, under a record its own key signs.
 
 **In scope**: the endpoint; dialing by key; finding a peer's addresses — given with the dial, or
-looked up in the public table —; asking the local router to open a port; the TLS profile and the
-key exchange; credentials; admission right after the handshake, and the interface of an admission
-policy; the protocol name and its version; streams, messages and datagrams; limits and deadlines;
-keep-alive; the randomness of the handshake; how a connection ends; what the application sees of a
-connection.
+looked up in the public table —; asking the local router to open a port; the TLS profile: the
+default, the key exchanges and cipher suites an instance may choose, and the interfaces of an
+application's own; credentials; admission right after the handshake, and the interface of an
+admission policy; the protocol name and its version; streams, messages and datagrams; limits and
+deadlines; keep-alive; the randomness of the handshake; how a connection ends; what the application
+sees of a connection.
 
 **Out of scope**: validating a chain (`specs/002-chains`); the default admission policy, the
 whitelist and the blacklist (`specs/003-membership`); the options' form (`specs/005-configuration`); finding a node's key from
@@ -169,9 +170,9 @@ timeout and see the connection end as silent.
   - **Standard**: [RFC-9000] §5 (clause not verified)
   - **Code**: `crates/lynx-core/src/transport/endpoint.rs`
   - **Test**: `crates/lynx-core/src/transport/tests.rs`
-- **FR-002** `[implemented]` — The system MUST open every connection with the TLS 1.3 handshake inside QUIC version 1, each end proving its Ed25519 key as a raw public key, with no certificate in the handshake; agree only the sntrup761 + X25519 hybrid key exchange — under the TLS group number the instance is configured with, the private-use number 0xFE31 by default, the session secret depending on both halves —, refusing a peer that does not offer it; offer and accept ChaCha20-Poly1305 as the only suite, refusing a peer that does not offer it; and protect the Initial packets as QUIC fixes them, with AES-128-GCM, which is never offered as a suite (AD-05).
+- **FR-002** `[implemented]` — The system MUST open every connection between peers with the TLS 1.3 handshake inside QUIC version 1, each end proving its Ed25519 key as a raw public key, with no certificate in the handshake; offer exactly the key exchanges and the cipher suites the instance is configured with, in its order of preference, and agree the first both ends support, in the accepting end's order — by default X25519MLKEM768, the session secret depending on both its halves, then X25519, and ChaCha20-Poly1305, then AES-256-GCM —, refusing a peer that offers none of them; and protect the Initial packets as QUIC fixes them, with AES-128-GCM, whatever the suites offered (AD-05).
   - **Standard**: [RFC-8446] §4.2.7 · [RFC-7250] §4.1 · [RFC-9001] §5 · [RFC-8439] §2.8 · [NTRU-PRIME] · [RFC-7748] §5 (clause not verified)
-  - **Code**: `crates/lynx-core/src/tls/mod.rs`, `crates/lynx-core/src/tls/kx.rs`, `crates/lynx-core/src/transport/endpoint.rs`, `patches/iroh-1.5.0/0001-quic-initial-suite.patch`, `patches/iroh-relay-1.5.0/0001-quic-initial-suite.patch`
+  - **Code**: `crates/lynx-core/src/tls/mod.rs`, `crates/lynx-core/src/tls/kx.rs`, `crates/lynx-core/src/transport/endpoint.rs`, `patches/iroh-1.5.0/0001-quic-initial-suite.patch`, `patches/iroh-relay-1.5.0/0001-quic-initial-suite.patch`, `patches/iroh-1.5.0/0004-server-order.patch`, `patches/rustls-0.23.46/0001-server-group-order.patch`
   - **Test**: `crates/lynx-core/src/tls/tests.rs`, `crates/lynx-core/src/tls/kx/tests.rs`, `crates/lynx-core/src/transport/tests.rs`
 - **FR-003** `[implemented]` — The system MUST take, as an end's credentials, its identity key and its chain — its links, leaf first, the leaf's key the identity's public key, up to an authority the peer holds, or none when its own key is one —, refusing credentials whose two parts do not match; use the same credentials when dialing and when accepting; and wipe the key and every copy when it stops being used.
   - **Standard**: [RFC-8446] §4.4.2 (clause not verified)
@@ -221,7 +222,7 @@ timeout and see the connection end as silent.
   - **Standard**: [RFC-9000] §10.1.2 · [RFC-8085] §3.5 (clause not verified)
   - **Code**: `crates/lynx-core/src/transport/endpoint.rs`
   - **Test**: no test
-- **FR-018** `[implemented]` — The system MUST draw every random value of the TLS handshake — its random fields, the key shares and the hybrid's encapsulation — from the randomness interface (`specs/001-keys-and-identity`); the transport's own random values come from its generator (AD-06); and issue no address-validation token and send no Retry.
+- **FR-018** `[implemented]` — The system MUST draw every random value of the TLS handshake — its random fields, and the key shares and encapsulation of lynx's own sntrup761 + X25519 group — from the randomness interface (`specs/001-keys-and-identity`); the key shares of the backend's own groups come from the backend's generator (AD-07), those of an application's own key exchange from whatever it draws from, and the transport's own random values from its generator (AD-06); and issue no address-validation token and send no Retry.
   - **Standard**: [RFC-8446] §4.1.2 · [RFC-9000] §8.1 (clause not verified)
   - **Code**: `crates/lynx-core/src/tls/mod.rs`, `crates/lynx-core/src/transport/endpoint.rs`
   - **Test**: `crates/lynx-core/src/tls/tests.rs`, `crates/lynx-core/src/transport/tests.rs`
@@ -261,6 +262,22 @@ timeout and see the connection end as silent.
   - **Standard**: —
   - **Code**: `crates/lynx-core/src/admission/mod.rs`
   - **Test**: `crates/lynx-core/src/admission/tests.rs`, `crates/lynx-core/src/transport/tests.rs`
+- **FR-031** `[implemented]` — The system MUST offer as the instance's key exchanges every TLS 1.3 group its cryptographic backend implements — X25519MLKEM768, SecP256r1MLKEM768, MLKEM768, MLKEM1024, X25519, secp256r1 and secp384r1 — and its own sntrup761 + X25519 hybrid, under the group number the instance is configured with, the private-use number 0xFE31 by default; and as its cipher suites every TLS 1.3 suite the backend implements — ChaCha20-Poly1305, AES-256-GCM and AES-128-GCM.
+  - **Standard**: [RFC-8446] §4.2.7, §B.4 · [TLS-MLKEM] · [FIPS-203] (clause not verified)
+  - **Code**: `crates/lynx-core/src/tls/mod.rs`, `crates/lynx-core/src/config/mod.rs`
+  - **Test**: `crates/lynx-core/src/tls/tests.rs`, `crates/lynx-core/src/transport/tests.rs`
+- **FR-032** `[implemented]` — The system MUST let the application plug in a key exchange of its own, through an interface lynx declares — one that names its TLS group number, starts an exchange with a public share, completes it with the peer's share into a secret, and refuses a share that is not one —, and use it as it uses a built-in one, under the number it names, with no type of the TLS library in the interface.
+  - **Standard**: [RFC-8446] §4.2.8 (clause not verified)
+  - **Code**: `crates/lynx-core/src/tls/custom.rs`, `crates/lynx-core/src/tls/mod.rs`
+  - **Test**: `crates/lynx-core/src/tls/tests.rs`, `crates/lynx-core/src/transport/tests.rs`
+- **FR-033** `[implemented]` — The system MUST let the application plug in a cipher suite of its own, through an interface lynx declares — one that names its TLS suite number and the hash of its key schedule, seals and opens a packet under a key and a nonce, and gives QUIC's header-protection mask from a key and a sample —, and use it as it uses a built-in one, with no type of the TLS library in the interface.
+  - **Standard**: [RFC-8446] §5.2, §B.4 · [RFC-9001] §5.3, §5.4 (clause not verified)
+  - **Code**: `crates/lynx-core/src/tls/custom.rs`, `crates/lynx-core/src/tls/mod.rs`
+  - **Test**: `crates/lynx-core/src/tls/tests.rs`, `crates/lynx-core/src/transport/tests.rs`
+- **FR-034** `[implemented]` — The system MUST speak to the transport's servers — relays, their address discovery, DNS over HTTPS — with a TLS profile apart from the peers': the key exchanges and cipher suites the instance is configured with for them — by default its backend's standard ones, X25519MLKEM768 first, then X25519, secp256r1 and secp384r1, and ChaCha20-Poly1305, then AES-256-GCM, AES-128-GCM left out —, checking each server's certificate under the Web PKI with every signature scheme the backend implements, so that an endpoint works with the transport's stock relays; and let the instance narrow or replace those lists.
+  - **Standard**: [RFC-8446] §4.2.3, §4.2.7 · [LIT-IROH] (clause not verified)
+  - **Code**: `crates/lynx-core/src/tls/mod.rs`, `crates/lynx-core/src/transport/endpoint.rs`, `patches/iroh-1.5.0/0003-ca-crypto-provider.patch`
+  - **Test**: `crates/lynx-core/src/tls/tests.rs`
 
 ### Key Entities
 
@@ -271,6 +288,9 @@ timeout and see the connection end as silent.
 - **Connection**: a proven and admitted peer, an agreed version, streams and datagrams, until it ends.
 - **Credentials**: the identity key and the chain whose leaf carries its public key.
 - **Proven peer**: chain, key, identifier, address and group.
+- **Cryptographic profile**: the key exchanges and the cipher suites an endpoint offers, in order —
+  lynx's default, those the application chose, or the application's own; the signature scheme is always
+  Ed25519.
 - **Admission policy**: what decides, from a proven key and its checked chain, whether a peer is admitted,
   into which group, and whether it stays; the whitelist and the blacklist by default
   (`specs/003-membership`).
@@ -294,9 +314,9 @@ timeout and see the connection end as silent.
 
 - **Standard**: [NTRU-PRIME] (clause not verified)
 - **What the standard asks**: nothing about audits; constitution Principle IV asks for an audited implementation first
-- **What the system does**: computes the post-quantum half of the key exchange with a Rust sntrup761 implementation that states it has had no security audit and makes no constant-time guarantee (FR-002)
+- **What the system does**: computes the post-quantum half of lynx's own sntrup761 + X25519 group — an option the application may choose, never the default (FR-031) — with a Rust sntrup761 implementation that states it has had no security audit and makes no constant-time guarantee
 - **Concept**: the post-quantum half is kept even unaudited, because the classical half alone falls to a quantum computer
-- **Reason**: no audited implementation of sntrup761 is available to the workspace; the maintainer chose to keep the hybrid as it is for the first version
+- **Reason**: no audited implementation of sntrup761 is available to the workspace; the maintainer chose to keep the hybrid as a choice beside the default, a lattice of another construction than ML-KEM's
 - **Goal**: sessions that stay secret against a future quantum computer
 - **How it reaches the goal**: the session secret depends on both halves, so breaking it takes breaking sntrup761 and X25519
 - **Safeguard**: X25519 still protects the session if the sntrup761 implementation fails; the implementation is pinned to one reviewed version and tested against the published known answers; it lives in one module, and the migration path is an audited post-quantum backend, at the maintainer's decision
@@ -305,7 +325,7 @@ timeout and see the connection end as silent.
 
 - **Standard**: [SNTRUP-SSH] · [RFC-7748] §6.1 (clause not verified)
 - **What the standard asks**: the hybrid model combines both secrets; X25519 refuses an all-zero shared secret
-- **What the system does**: implements the hybrid group in lynx's own code — the two shares concatenated, the secret the sntrup761 secret followed by the X25519 one, X25519 on an audited curve implementation's Montgomery ladder — rather than through an audited library's group (FR-002)
+- **What the system does**: implements its sntrup761 + X25519 option in lynx's own code — the two shares concatenated, the secret the sntrup761 secret followed by the X25519 one, X25519 on an audited curve implementation's Montgomery ladder — rather than through an audited library's group (FR-031)
 - **Concept**: a small, reviewed piece of glue between two primitives, instead of an unavailable audited hybrid
 - **Reason**: no audited library offers the sntrup761 + X25519 group
 - **Goal**: the hybrid key exchange in TLS 1.3, under a group number only lynx nodes speak — configurable, private-use by default, since no number is registered for this hybrid
@@ -323,16 +343,16 @@ timeout and see the connection end as silent.
 - **How it reaches the goal**: the transport's TLS is the audited one, given lynx's own profile; lynx admits every peer itself, right after the handshake, and bounds what a peer can make the endpoint hold (FR-004, FR-013)
 - **Safeguard**: the transport is wrapped in one module and named nowhere else; no type of it reaches the application; advisories are tracked and the version raised; the migration path is an audited transport when one exists
 
-### AD-05 — The transport carried with two patches of lynx's own
+### AD-05 — The transport and its TLS library carried with patches of lynx's own
 
-- **Standard**: [RFC-9001] §5.2 · [RFC-8446] §2.2 (clause not verified)
-- **What the standard asks**: QUIC protects its Initial packets with AES-128-GCM, a cipher apart from the suites TLS negotiates; TLS 1.3 lets a server issue tickets and accept early data, which constitution Principle VI forbids lynx; constitution Principle XI takes every dependency from its crates.io release
-- **What the system does**: builds the transport from its crates.io release with two patches under `patches/`: one takes the Initial packets' cipher apart from the suites, so ChaCha20-Poly1305 can be the only one; the other lets an endpoint issue, keep and accept no ticket and no early data, on both ends (FR-002, FR-006)
-- **Concept**: the release, verified by its checksum, plus two small changes lynx reviews and keeps in the open
-- **Reason**: the transport's release takes the Initial cipher only from the negotiable suites, and always issues tickets and accepts early data when it accepts a connection
-- **Goal**: ChaCha20-Poly1305 alone on every connection, and a full handshake every time
+- **Standard**: [RFC-9001] §5.2 · [RFC-8446] §2.2, §4.2.7 (clause not verified)
+- **What the standard asks**: QUIC protects its Initial packets with AES-128-GCM, a cipher apart from the suites TLS negotiates; TLS 1.3 lets a server issue tickets and accept early data, which constitution Principle VI forbids lynx, and leaves to the server which of the client's groups it agrees; constitution Principle XI takes every dependency from its crates.io release
+- **What the system does**: builds the transport and its TLS library from their crates.io releases with patches under `patches/`: one takes the Initial packets' cipher apart from the suites, so a profile without AES-128-GCM can be offered; one gives the TLS lynx speaks to the transport's servers a provider of its own, apart from the peers'; one lets an endpoint issue, keep and accept no ticket and no early data, on both ends; and two make an accepting endpoint agree the cipher suite and the key exchange in its own order, not the dialer's (FR-002, FR-006, FR-034)
+- **Concept**: each release, verified by its checksum, plus small changes lynx reviews and keeps in the open
+- **Reason**: the transport's release takes the Initial cipher only from the negotiable suites, always issues tickets and accepts early data when it accepts a connection, and takes one provider both for its peers and for its servers; the TLS library's server agrees the key exchange in the client's order, whatever its own
+- **Goal**: exactly the suites the instance chose on every connection, what it ranks first agreed whichever end dials, a full handshake every time, and the transport's stock servers spoken to in their own standard
 - **How it reaches the goal**: the patches are applied to the release's sources before every build, and the build refuses a source whose checksum differs or a patch that does not apply
-- **Safeguard**: each patch is a few dozen lines; lynx's own tests show both effects on every run — a connection whose only suite is ChaCha20-Poly1305, and no second connection able to resume —; the migration path is the transport carrying equivalent changes, after which the patches are dropped
+- **Safeguard**: each patch is a few dozen lines at most; lynx's own tests show their effects on every run — connections whose suites leave AES-128-GCM out, no second connection able to resume, and the accepting end's first choice agreed over the dialer's —, and the servers' provider by its contents until relays are tested against it in their own feature; the migration path is the transport carrying equivalent changes, after which the patches are dropped
 
 ### AD-06 — The transport's own random values and keys
 
@@ -344,6 +364,17 @@ timeout and see the connection end as silent.
 - **Goal**: QUIC's own secrets unpredictable to an outsider
 - **How it reaches the goal**: the transport's generator is seeded by the operating system's
 - **Safeguard**: none of these values protects application data, which the TLS keys — drawn through the interface — protect; the migration path is a transport that takes its generator from the application
+
+### AD-07 — The backend's own draws for the key shares of its groups
+
+- **Standard**: [RFC-4086] · [RFC-8446] §4.2.8 (clause not verified)
+- **What the standard asks**: key shares unpredictable to anyone; constitution Principle III draws every random byte through lynx's randomness interface
+- **What the system does**: lets the cryptographic backend generate the ephemeral keys of its own groups — X25519MLKEM768, the default, among them — from its own generator, seeded by the operating system, not from the randomness interface (FR-018)
+- **Concept**: a validated implementation keeps the keys it generates inside itself, from its own generator
+- **Reason**: the backend offers no way to supply the generator of its key generation, and the maintainer chose it as the default profile's implementation, formally verified and validated
+- **Goal**: key shares unpredictable to anyone, from a generator inside a validated module
+- **How it reaches the goal**: AWS-LC's generator, seeded by the operating system, is part of the module its FIPS 140-3 validation covers
+- **Safeguard**: the handshake's random fields still come from the randomness interface; an application that wants every draw through its own generator chooses lynx's sntrup761 + X25519 group, or plugs in a key exchange of its own (FR-032); the migration path is a backend that takes the generator
 
 ## Assumptions
 

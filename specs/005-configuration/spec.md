@@ -72,17 +72,17 @@ in code.
 
 ### Functional Requirements
 
-- **FR-001** `[implemented]` — The system MUST declare its configuration as typed structures — the endpoint's options (listen address, application protocol, versions, limits, deadlines, key-exchange group number, whether to publish in and look up the public table, whether to ask the router for a port mapping, the prefix octet of addresses), the lookup's options (whether the node takes part in the lookup among nodes, the peers it links to — each a key, with the locators to dial it at when known —, the cap of its links, the deadline of a lookup), the credentials (the identity key and its chain), the whitelist and the blacklist — that an application can build in code and hand to lynx.
+- **FR-001** `[implemented]` — The system MUST declare its configuration as typed structures — the endpoint's options (listen address, application protocol, versions, limits, deadlines, the key exchanges and the cipher suites in order of preference, for the peers and apart for the transport's servers — lynx's or the application's own — and the group number of lynx's own hybrid, whether to publish in and look up the public table, whether to ask the router for a port mapping, the prefix octet of addresses), the lookup's options (whether the node takes part in the lookup among nodes, the peers it links to — each a key, with the locators to dial it at when known —, the cap of its links, the deadline of a lookup), the credentials (the identity key and its chain), the whitelist and the blacklist — that an application can build in code and hand to lynx.
   - **Standard**: —
-  - **Code**: `crates/lynx-core/src/config/mod.rs`
+  - **Code**: `crates/lynx-core/src/config/mod.rs`, `crates/lynx-core/src/config/toml.rs`
   - **Test**: `crates/lynx-core/src/config/tests.rs`
 - **FR-002** `[implemented]` — The system MUST validate a configuration whole before using any of it — every value within its bounds, every required value present, the key matching the chain's leaf — and refuse it, naming the option, the value and the bound or the reason, without using any part of it.
   - **Standard**: [ETSI-303-645] §5.13-1 · [NIST-800-53] SI-10 (clause not verified)
   - **Code**: `crates/lynx-core/src/config/mod.rs`, `crates/lynx-core/src/config/toml.rs`
   - **Test**: `crates/lynx-core/src/config/tests.rs`
-- **FR-003** `[implemented]` — The system MUST give every option a good, recommended default wherever one exists — limits, deadlines, intervals, versions, the application protocol, the key-exchange group number, the public table and the port mapping both on, the prefix octet `fd`, the lookup on with no peer named, at most 32 links and a 5 s deadline —, documented with the option and overridable by the application; and require only what has no safe default: the identity key, its chain and the whitelist.
+- **FR-003** `[implemented]` — The system MUST give every option a good, recommended default wherever one exists — limits, deadlines, intervals, versions, the application protocol, for the peers X25519MLKEM768 then X25519 and ChaCha20-Poly1305 then AES-256-GCM, for the servers the backend's standard lists less AES-128-GCM, the post-quantum key exchange first, the hybrid's group number 0xFE31, the public table and the port mapping both on, the prefix octet `fd`, the lookup on with no peer named, at most 32 links and a 5 s deadline —, documented with the option and overridable by the application; and require only what has no safe default: the identity key, its chain and the whitelist.
   - **Standard**: —
-  - **Code**: `crates/lynx-core/src/config/mod.rs`
+  - **Code**: `crates/lynx-core/src/config/mod.rs`, `crates/lynx-core/src/tls/mod.rs`
   - **Test**: `crates/lynx-core/src/config/tests.rs`
 - **FR-004** `[implemented]` — The system MUST parse TOML text the application gives into the configuration structures, with the identity key as PEM text and keys and links as hexadecimal text inside it; refuse an unknown key, a value of the wrong type and malformed text, naming the key's path and its line; and open no file, read no environment variable and resolve no path.
   - **Standard**: [RFC-7468] §2 · [NIST-800-53] SI-10 (clause not verified)

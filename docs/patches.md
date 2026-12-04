@@ -10,7 +10,9 @@
 
 | Patch | What it does | Why |
 |---|---|---|
-| `iroh-1.5.0/0001-quic-initial-suite`, `iroh-relay-1.5.0/0001-quic-initial-suite` | QUIC's Initial packets take AES-128-GCM from ring's provider when lynx's offers only ChaCha20-Poly1305 | the release takes the Initial cipher only from the negotiable suites; lynx negotiates ChaCha20-Poly1305 alone (spec 004, FR-002, AD-05) |
+| `iroh-1.5.0/0001-quic-initial-suite`, `iroh-relay-1.5.0/0001-quic-initial-suite` | QUIC's Initial packets take AES-128-GCM from the backend's provider when lynx's offers none | the release takes the Initial cipher only from the negotiable suites; lynx's default leaves AES-128-GCM out (spec 004, FR-002, AD-05) |
 | `iroh-1.5.0/0002-session-resumption` | `Builder::session_resumption(false)`: no ticket kept or issued, no early data sent or accepted | the release always issues tickets and accepts early data when it accepts a connection; lynx resumes nothing (FR-006, AD-05) |
+| `iroh-1.5.0/0003-ca-crypto-provider` | `Builder::ca_crypto_provider`: the TLS to relays, their address discovery and DNS over HTTPS takes a provider of its own | the release takes one provider for peers and servers alike; lynx checks peers by Ed25519 alone and servers by the Web PKI (FR-034, AD-05) |
+| `iroh-1.5.0/0004-server-order`, `rustls-0.23.46/0001-server-group-order` | The accepting endpoint agrees the cipher suite and the key exchange group in its own order | rustls's server follows the dialer's order for the group; a lynx node serves ML-KEM first whatever the dialer ranks first (FR-002, AD-05) |
 
-✅ lynx's own tests show both on every run: a connection whose provider offers ChaCha20-Poly1305 alone, and no second connection able to start with early data.
+✅ lynx's own tests show them on every run: connections whose suites leave AES-128-GCM out, no second connection able to start with early data, and the accepting end's first choice agreed over the dialer's. The servers' provider is shown by its contents; relays themselves come with their own feature.

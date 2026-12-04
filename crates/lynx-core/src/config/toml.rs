@@ -63,11 +63,11 @@ use std::time::Duration;
 use serde::Deserialize;
 use zeroize::Zeroizing;
 
-use super::{Config, Error, Lookup, LookupPeer, Options, Table, Window};
+use super::{Config, Error, Lookup, LookupPeer, Options, Table, Window, PEERS_PATHS, SERVERS_PATHS};
 use crate::chain::{Chain, Link};
 use crate::identity::{Error as NameError, IdentityKey, Prefix, PublicKey};
 use crate::lists::{Blacklist, Group, GroupName, Lists, Whitelist};
-use crate::tls::Credentials;
+use crate::tls::{CipherSuite, Credentials, KeyExchange, Profile};
 
 /// The whole text.
 #[derive(Deserialize)]
@@ -97,6 +97,9 @@ struct Endpoint {
     versions: Option<Vec<u16>>,
     /// The hybrid's group number.
     group: Option<u16>,
+    /// `[endpoint.crypto]`.
+    #[serde(default)]
+    crypto: CryptoEntry,
     /// Whether to ask the router for a port mapping.
     port_mapping: Option<bool>,
     /// The octet of addresses.
@@ -116,6 +119,43 @@ struct Endpoint {
     /// `[endpoint.lookup]`.
     #[serde(default)]
     lookup: LookupEntry,
+}
+
+/// `[endpoint.crypto]`: what TLS offers between peers, and `[endpoint.crypto.servers]`.
+#[derive(Deserialize, Default)]
+#[serde(deny_unknown_fields, rename_all = "kebab-case")]
+struct CryptoEntry {
+    /// The key exchanges, in order.
+    key_exchanges: Option<Vec<String>>,
+    /// The cipher suites, in order.
+    cipher_suites: Option<Vec<String>>,
+    /// `[endpoint.crypto.servers]`.
+    #[serde(default)]
+    servers: ServersEntry,
+}
+
+/// `[endpoint.crypto.servers]`: what TLS offers toward the transport's servers.
+#[derive(Deserialize, Default)]
+#[serde(deny_unknown_fields, rename_all = "kebab-case")]
+struct ServersEntry {
+    /// The key exchanges, in order.
+    key_exchanges: Option<Vec<String>>,
+    /// The cipher suites, in order.
+    cipher_suites: Option<Vec<String>>,
+}
+
+/// The profile of the lists given, at `path`, each left out taking its default's; a word lynx does not
+/// offer refused.
+fn profile_of(path: (&'static str, &'static str), exchanges: Option<Vec<String>>, suites: Option<Vec<String>>, default: Profile) -> Result<Profile, Error> {
+    let key_exchanges = match exchanges {
+        Some(words) => words.into_iter().map(|word| KeyExchange::from_word(&word).ok_or_else(|| invalid(path.0, word, "a key exchange lynx offers"))).collect::<Result<_, _>>()?,
+        None => default.key_exchanges,
+    };
+    let cipher_suites = match suites {
+        Some(words) => words.into_iter().map(|word| CipherSuite::from_word(&word).ok_or_else(|| invalid(path.1, word, "a cipher suite lynx offers"))).collect::<Result<_, _>>()?,
+        None => default.cipher_suites,
+    };
+    Ok(Profile { key_exchanges, cipher_suites })
 }
 
 /// `[endpoint.table]`.
@@ -284,6 +324,8 @@ fn options(endpoint: Endpoint) -> Result<Options, Error> {
         listen,
         alpn: endpoint.alpn.map_or(defaults.alpn, String::into_bytes),
         versions: endpoint.versions.unwrap_or(defaults.versions),
+        peers: profile_of(PEERS_PATHS, endpoint.crypto.key_exchanges, endpoint.crypto.cipher_suites, defaults.peers)?,
+        servers: profile_of(SERVERS_PATHS, endpoint.crypto.servers.key_exchanges, endpoint.crypto.servers.cipher_suites, defaults.servers)?,
         group: endpoint.group.unwrap_or(defaults.group),
         message: endpoint.limits.message.unwrap_or(defaults.message),
         connections: endpoint.limits.connections.unwrap_or(defaults.connections),

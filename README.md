@@ -117,15 +117,17 @@
 
 ## 🔐 Cryptography
 
-🥇 No weak fallbacks, no "compatibility mode", no TLS before 1.3. ChaCha20-Poly1305 is the only cipher suite; the key exchange is a post-quantum hybrid, sntrup761 + X25519, so a recording of today's traffic stays useless to tomorrow's quantum computer; keys, signatures and the links of a chain are Ed25519; and hashing, where lynx needs any, is BLAKE3. No AES beyond what QUIC itself fixes for its very first packets, no RSA, no NIST curves. Next on the list: the key exchange and the cipher suite become yours to choose, with X25519MLKEM768 on aws-lc-rs as the default — after a careful look at the latest research on the post-quantum standards.
+🥇 No TLS before 1.3, no RSA, no thin margins. Two lynx nodes always speak X25519MLKEM768 and ChaCha20-Poly1305: ML-KEM-768 and X25519 together, so a recording of today's traffic stays useless to tomorrow's quantum computer, and the X25519 half still holds if the lattice half ever falls. It all runs on AWS-LC, whose ML-KEM is formally verified and whose module is FIPS 140-3 validated. I took a hard look at November 2026's news against lattice schemes before choosing: a quantum, "galactic" result that doesn't reach ML-KEM, and the hybrid covers the rest. X25519 and AES-256-GCM come after, only for a peer that has nothing better. AES-128-GCM is out of every default: too thin a margin for my taste. And the end that accepts a connection decides in its *own* order, so a lynx node serves ML-KEM first, whoever dials. Keys, signatures and the links of a chain are Ed25519, and that part is never up for negotiation; hashing, where lynx needs any, is BLAKE3.
 
-> ⚠️ Not every implementation lynx uses has had a public security audit — the sntrup761 implementation, the hybrid's combiner, the BLAKE3 implementation the lookup's filters use, and iroh and its QUIC stack among them; lynx also carries two small patches of its own to iroh, kept in the open under `patches/`. Each one is written down, with its safeguard and its way out, in the *Accepted Deviations* of the specification that uses it. I'd rather tell you than pretend.
+🎛️ Everything else is yours. Rank any TLS 1.3 key exchange or cipher suite AWS-LC has — lynx's own sntrup761 hybrid too — in a config file or in code. Or plug in your own, written with whatever code you trust, through two small traits. Relays and the like get a list of their own, in their own standard, so stock iroh relays just work: they carry nothing but what's already encrypted end to end.
+
+> ⚠️ Not every implementation lynx uses has had a public security audit — the sntrup761 option and its combiner, the BLAKE3 implementation the lookup's filters use, and iroh and its QUIC stack among them; AWS-LC draws its own key shares, not from the generator you hand lynx; and lynx carries six small patches of its own, to iroh, iroh-relay and rustls, kept in the open under `patches/`. Each one is written down, with its safeguard and its way out, in the *Accepted Deviations* of the specification that uses it. I'd rather tell you than pretend.
 
 ---
 
 ## 🚧 Status
 
-🌱 lynx is young, and honest about it. The library works and is tested end to end, in containers with no route out: identities and addresses, chains of keys, pluggable admission, the transport on iroh, and the lookup among machines. The VPN itself — the tunnel device and the `lynx` command — comes next, after pluggable cryptography, a round of metadata privacy and self-hosted relays. Don't run your life on it yet. Do keep an eye on it.
+🌱 lynx is young, and honest about it. The library works and is tested end to end, in containers with no route out: identities and addresses, chains of keys, pluggable admission, pluggable post-quantum cryptography, the transport on iroh, and the lookup among machines. The VPN itself — the tunnel device and the `lynx` command — comes next, after a round of metadata privacy and self-hosted relays. Don't run your life on it yet. Do keep an eye on it.
 
 ---
 

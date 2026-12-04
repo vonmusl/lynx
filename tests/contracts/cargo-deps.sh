@@ -51,11 +51,13 @@ pins="sntrup761@=0.4.0"
 # Random-number crates, refused wherever they appear.
 random="rand rand_core rand_chacha rand_xorshift fastrand oorandom"
 
-# The locked packages: today's count is the ceiling, raised only on purpose.
-ceiling=380
+# The locked packages: today's count is the ceiling, raised only on purpose. 387 since feature 011:
+# AWS-LC, the backend the maintainer chose (aws-lc-rs, aws-lc-sys), and the five crates that build
+# its C sources (cmake, dunce, fs_extra, jobserver, pkg-config).
+ceiling=387
 
 # The transport's floors: the releases reviewed, patches included.
-floors="iroh@1.5.0 iroh-relay@1.5.0 noq@1.5.0 noq-proto@1.5.0"
+floors="iroh@1.5.0 iroh-relay@1.5.0 noq@1.5.0 noq-proto@1.5.0 rustls@0.23.46"
 
 # The crates lynx patches: every folder under patches/ that records its release.
 patched="$(for dir in "$repo"/patches/*/; do [ -f "$dir/SHA256" ] && basename "$dir"; done | tr '\n' ' ')"

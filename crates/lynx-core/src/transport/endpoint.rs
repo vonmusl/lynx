@@ -208,15 +208,17 @@ fn alpns(options: &Options, links: bool) -> Vec<Vec<u8>> {
 }
 
 /// The transport's builder for `options`, proving `credentials` and drawing from `random`: lynx's
-/// provider, the ALPNs, no relay, the transport of `options`, no session resumed and no ticket kept,
-/// the bind addresses, and the port mapping and the table as `options` say; the lookup's node, when
-/// given, as one of the transport's lookups.
+/// provider between peers and its provider toward the transport's servers, the ALPNs, no relay, the
+/// transport of `options`, no session resumed and no ticket kept, the bind addresses, and the port
+/// mapping and the table as `options` say; the lookup's node, when given, as one of the transport's
+/// lookups.
 fn builder(options: &Options, credentials: &Credentials, random: &SharedRandom, links: bool) -> Result<iroh::endpoint::Builder, Error> {
     let address = options.listen;
     let failed = |reason: String| Error::Bind { address, reason };
     let mut builder = iroh::Endpoint::builder(presets::Empty)
         .secret_key(SecretKey::from_bytes(&credentials.seed()))
-        .crypto_provider(tls::provider(random, options.group))
+        .crypto_provider(tls::provider(random, options.group, &options.peers))
+        .ca_crypto_provider(tls::servers_provider(random, options.group, &options.servers))
         .alpns(alpns(options, links))
         .relay_mode(RelayMode::Disabled)
         .transport_config(transport(options)?)
