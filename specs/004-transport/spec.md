@@ -9,23 +9,28 @@ handshake is mutual TLS 1.3 with raw public keys, a cipher suite and a key excha
 profile, those the application chose, or the application's own — and one signature scheme, Ed25519.
 A node has one **endpoint**, bound to one UDP port, from which it dials peers by their key and
 accepts them. Right after the handshake the two ends exchange their chains of keys, check them, and
-hand each other to the **admission policy** the application plugs in, which admits or refuses; only
-then does the application see the connection, which carries messages on streams and packets as
-datagrams until silence, a close or a revocation ends it. A node can be found with no server at all:
-it publishes its addresses in a public distributed table, under a record its own key signs.
+hand each other, with the network each asks to be admitted to, to the **admission policy** the
+application plugs in, which admits or refuses; only then does the application see the connection,
+which carries messages on streams and packets as datagrams until silence, a close or a revocation ends
+it. An endpoint contacts nothing its configuration does not name. A node can be found with no server
+at all — by the records its network's members share (`specs/007-lookup`) —, and, where the
+configuration turns them on, in a public distributed table under a record its own key signs, or on the
+local network.
 
-**In scope**: the endpoint; dialing by key; finding a peer's addresses — given with the dial, or
-looked up in the public table —; asking the local router to open a port; the TLS profile: the
-default, the key exchanges and cipher suites an instance may choose, and the interfaces of an
-application's own; credentials; admission right after the handshake, and the interface of an
-admission policy; the protocol name and its version; streams, messages and datagrams; limits and
-deadlines; keep-alive; the randomness of the handshake; how a connection ends; what the application
-sees of a connection.
+**In scope**: the endpoint; dialing by key; finding a peer's addresses — given with the dial, or,
+when the configuration turns them on, looked up in the public table, through the network's bootstrap
+record, or on the local network —; asking the local router to open a port, when turned on; contacting
+nothing unwritten; the TLS profile: the default, the key exchanges and cipher suites an instance may
+choose, and the interfaces of an application's own; credentials; admission right after the handshake,
+the network named inside it, and the interface of an admission policy; the protocol name and its
+version; streams, messages and datagrams; limits and deadlines; keep-alive; the randomness of the
+handshake; how a connection ends; what the application sees of a connection.
 
 **Out of scope**: validating a chain (`specs/002-chains`); the default admission policy, the
-whitelist and the blacklist (`specs/003-membership`); the options' form (`specs/005-configuration`); finding a node's key from
-its address (`specs/007-lookup`); relays and the NAT traversal they coordinate, a later feature;
-forwarding traffic through other nodes, which lynx never does.
+revocations and the access rules (`specs/003-membership`); the options' form
+(`specs/005-configuration`); finding a node's key from its address (`specs/007-lookup`); relays and
+the NAT traversal they coordinate (`specs/013-relays`); carrying traffic between two other nodes,
+which only a relay does.
 
 ## Normative References
 
@@ -47,6 +52,7 @@ forwarding traffic through other nodes, which lynx never does.
 | `BEP-0044` | Signed, mutable records in the table |
 | `LIT-PKARR` | Records of addresses published under a public key |
 | `RFC-6887` | Asking the local router for a port mapping |
+| `RFC-6762` | Finding peers on the local network |
 | `RFC-8085` | Keep-alive pacing for NAT bindings |
 | `LIT-IROH` | The peer-to-peer transport and its protocol |
 | `NIST-800-53` | Denial-of-service protection, input validation, error handling |
@@ -116,28 +122,51 @@ whole messages arrive and datagrams arrive or be lost whole.
 
 ---
 
-### User Story 4 - Found with no server (Priority: P2)
+### User Story 4 - Found through the public table, when asked to (Priority: P2)
 
-A node publishes its addresses in the public distributed table; another node that knows only its key
-looks them up there and dials it.
+An operator turns the public distributed table on: the node publishes its addresses there, and another
+node that knows only its key looks them up and dials it; a member that knows only its network's root
+key finds the network's anchors in the record the owner signed.
 
 **Why this priority**: a network that needs one operator's server stops when that server does; lynx
-must connect without any.
+must connect without any, and the table is the one public place a node can start from.
 
-**Independent Test**: on a table of nodes run on loopback, start two endpoints; one dials the other by
-key alone; the connection opens.
+**Independent Test**: on a table of nodes run on loopback, start two endpoints with the table turned
+on; one dials the other by key alone; the connection opens.
 
 **Acceptance Scenarios**:
 
 1. **Given** a node publishing in the table, **When** another dials its key with no address, **Then**
    the connection opens at the address the table gave
 2. **Given** a record that another key signed, **When** it is looked up, **Then** it is ignored
-3. **Given** the table disabled, **When** the node runs, **Then** it publishes nothing and looks up
-   nothing
+3. **Given** the table not turned on — the default —, **When** the node runs, **Then** it publishes
+   nothing and looks up nothing
+4. **Given** a bootstrap record the root's key signed, **When** a member that knows only the root key
+   starts with the table turned on, **Then** it dials the anchors the record lists
 
 ---
 
-### User Story 5 - Limits, deadlines and the end of a connection (Priority: P2)
+### User Story 5 - Nothing unwritten connects (Priority: P1)
+
+An operator starts an endpoint with nothing but its credentials. It sends nothing to anyone — no table,
+no relay, no router, no local network — until the operator dials a peer or names one.
+
+**Why this priority**: every contact the operator did not ask for tells someone that the node exists,
+where, and when.
+
+**Independent Test**: in a container whose every outgoing packet is recorded, start an endpoint with an
+empty configuration beyond its credentials; see no packet leave in a minute; name a peer and see
+packets go to that peer alone.
+
+**Acceptance Scenarios**:
+
+1. **Given** an endpoint with only its credentials, **When** it runs, **Then** no packet leaves it
+2. **Given** the same endpoint, **When** the application dials a peer at a given address, **Then** the
+   only packets that leave go to that address
+
+---
+
+### User Story 6 - Limits, deadlines and the end of a connection (Priority: P2)
 
 Every connection and the endpoint as a whole are bounded; keep-alive keeps NAT bindings open; and the
 application learns how each connection ended.
@@ -178,7 +207,7 @@ timeout and see the connection end as silent.
   - **Standard**: [RFC-8446] §4.4.2 (clause not verified)
   - **Code**: `crates/lynx-core/src/tls/mod.rs`, `crates/lynx-core/src/transport/endpoint.rs`
   - **Test**: `crates/lynx-core/src/tls/tests.rs`
-- **FR-004** `[implemented]` — The system MUST, right after the handshake and before any application data, have each end send its chain to the other as one bounded message on the connection's first stream; refuse a chain that does not read, whose links do not each verify (`specs/002-chains`), or whose leaf's key is not the key the handshake proved; hand the proven key, the chain and the use — the application's protocol and version, or a link of the lookup (`specs/007-lookup`) — to the admission policy the application gives (FR-028), admitting the peer into the group it names; and close a connection that is not admitted, with the policy's refusal code, before the application learns of it, the other end learning the refusal.
+- **FR-004** `[pending]` — The system MUST, right after the handshake and before any application data, have each end send, as one bounded message on the connection's first stream, its chain and the network it asks to be admitted to — named by the network's root key, inside the encrypted connection and never in the protocol name the handshake carries —; refuse a chain that does not read, whose links do not each verify (`specs/002-chains`), or whose leaf's key is not the key the handshake proved; hand the proven key, the chain, the network, the use — the application's protocol and version, or a link of the members (`specs/007-lookup`) — and the side — dialing or accepting — to the admission policy the application gives (FR-028), admitting the peer into the group it names; and close a connection that is not admitted, with the policy's refusal code, before the application learns of it, the other end learning the refusal.
   - **Standard**: [RFC-8446] §4.4.3 (clause not verified)
   - **Code**: `crates/lynx-core/src/transport/admit.rs`
   - **Test**: `crates/lynx-core/src/transport/admit.rs`, `crates/lynx-core/src/transport/tests.rs`
@@ -194,7 +223,7 @@ timeout and see the connection end as silent.
   - **Standard**: [RFC-8446] §6.2 (clause not verified)
   - **Code**: `crates/lynx-core/src/transport/endpoint.rs`, `crates/lynx-core/src/transport/admit.rs`
   - **Test**: `crates/lynx-core/src/transport/tests.rs`
-- **FR-009** `[implemented]` — The system MUST give, of every connection, the peer the handshake proved and admission accepted — the chain it presented, its public key, its identifier, its address and subnet under the endpoint's prefix (`specs/001-keys-and-identity`), and the group it was admitted into —, the IP address and port it is reached at now, and nothing more about who it is.
+- **FR-009** `[pending]` — The system MUST give, of every connection, the peer the handshake proved and admission accepted — the chain it presented, its public key, its identifier, its address and subnet under the endpoint's prefix (`specs/001-keys-and-identity`), the network it was admitted to and the group it was admitted into —, the IP address and port it is reached at now, and nothing more about who it is.
   - **Standard**: —
   - **Code**: `crates/lynx-core/src/transport/mod.rs`, `crates/lynx-core/src/transport/admit.rs`
   - **Test**: `crates/lynx-core/src/transport/tests.rs`
@@ -238,7 +267,7 @@ timeout and see the connection end as silent.
   - **Standard**: [NIST-800-53] SI-11 (clause not verified)
   - **Code**: `crates/lynx-core/src/transport/error.rs`, `crates/lynx-core/src/transport/admit.rs`
   - **Test**: `crates/lynx-core/src/transport/tests.rs`
-- **FR-025** `[implemented]` — The system MUST, when the instance enables the public table — the default —, publish the node's own IP addresses and ports in the Mainline distributed table, in a record its identity key signs, renewing it while the endpoint runs and whenever its addresses change; look up there the addresses of a peer dialed by key alone; and ignore a record whose signature does not verify, that another key signed, or that is older than one already seen. What a lookup finds is a hint: the handshake still proves the key.
+- **FR-025** `[pending]` — The system MUST, only when the instance turns the public table on — it is off by default —, publish the node's own IP addresses and ports in the Mainline distributed table, in a record its identity key signs, renewing it while the endpoint runs and whenever its addresses change; look up there the addresses of a peer dialed by key alone; and ignore a record whose signature does not verify, that another key signed, or that is older than one already seen. What a lookup finds is a hint: the handshake still proves the key.
   - **Standard**: [BEP-0005] · [BEP-0044] · [LIT-PKARR] (clause not verified)
   - **Code**: `crates/lynx-core/src/transport/table.rs`, `crates/lynx-core/src/transport/endpoint.rs`
   - **Test**: `crates/lynx-core/src/transport/tests.rs`
@@ -246,11 +275,11 @@ timeout and see the connection end as silent.
   - **Standard**: —
   - **Code**: `crates/lynx-core/src/transport/table.rs`
   - **Test**: `crates/lynx-core/src/transport/tests.rs`
-- **FR-027** `[field validation]` — The system MUST, when the instance enables it — the default —, ask the local router to map the endpoint's port, by the port-mapping protocols routers speak, and offer the mapped address and port as one of the node's own; and ask nothing when the instance disables it.
+- **FR-027** `[pending]` — The system MUST, only when the instance turns it on — it is off by default —, ask the local router to map the endpoint's port, by the port-mapping protocols routers speak, and offer the mapped address and port as one of the node's own; and ask nothing otherwise.
   - **Standard**: [RFC-6887] (clause not verified)
   - **Code**: `crates/lynx-core/src/transport/endpoint.rs`
   - **Test**: no test
-- **FR-028** `[implemented]` — The system MUST take as admission policy any implementation of an interface it declares, which, given a candidate — the proven key, its checked chain and the use —, admits it into a group or refuses it with a code from 0 to 65 535 and a reason; and which, once it admitted a peer, may at any time while the connection is open revoke it, the connection then closed as revoked with the policy's reason, or move it to another group, the application then told; and stop following the connection once it ends.
+- **FR-028** `[pending]` — The system MUST take as admission policy any implementation of an interface it declares, which, given a candidate — the proven key, its checked chain, the network it asks for, the use and the side —, admits it into a group or refuses it with a code from 0 to 65 535 and a reason; and which, once it admitted a peer, may at any time while the connection is open revoke it, the connection then closed as revoked with the policy's reason, or move it to another group, the application then told; and stop following the connection once it ends.
   - **Standard**: [NIST-800-53] AC-2 (clause not verified)
   - **Code**: `crates/lynx-core/src/admission/mod.rs`, `crates/lynx-core/src/transport/admit.rs`, `crates/lynx-core/src/transport/mod.rs`
   - **Test**: `crates/lynx-core/src/admission/tests.rs`, `crates/lynx-core/src/transport/tests.rs`
@@ -278,22 +307,37 @@ timeout and see the connection end as silent.
   - **Standard**: [RFC-8446] §4.2.3, §4.2.7 · [LIT-IROH] (clause not verified)
   - **Code**: `crates/lynx-core/src/tls/mod.rs`, `crates/lynx-core/src/transport/endpoint.rs`, `patches/iroh-1.5.0/0003-ca-crypto-provider.patch`
   - **Test**: `crates/lynx-core/src/tls/tests.rs`
+- **FR-035** `[pending]` — The system MUST contact nothing the configuration does not name: an endpoint given only its credentials sends no packet to any address — no public table, no relay, no router, no local network, no server of the transport's operator — until the application dials a peer or the configuration names a peer, a relay or a mechanism to use; and it sends no telemetry and asks no one for updates.
+  - **Standard**: [NIST-800-53] CM-7 (clause not verified)
+  - **Code**: —
+  - **Test**: —
+- **FR-036** `[pending]` — The system MUST, only when the instance turns it on — it is off by default —, announce the node on the local network and find there the peers of its network, by multicast DNS, offering what it finds to the dial as a hint the handshake still proves; and announce and ask nothing otherwise.
+  - **Standard**: [RFC-6762] (clause not verified)
+  - **Code**: —
+  - **Test**: —
+- **FR-037** `[pending]` — The system MUST, only when the instance turns the public table on, look up under the network's root key the bootstrap record — a list of the network's anchor nodes, each a key and its locators, signed with the root's key by the network's owner, externally and offline —; take it only when it verifies under the root key and is newer than the one held; offer its anchors to the dial and to the members' links as peers to reach first; and publish again, unchanged, the record it holds, so that a member that knows only the root key finds its network's first members.
+  - **Standard**: [BEP-0044] (clause not verified)
+  - **Code**: —
+  - **Test**: —
 
 ### Key Entities
 
 - **Endpoint**: one UDP port and one identity, from which a node dials and accepts.
 - **Locator**: the IP address and port a peer is reached at — always both; distinct from the peer's
   lynx address, under the endpoint's prefix, which names it (`specs/001-keys-and-identity`).
-- **Record**: a node's locators, signed by its key, published in the public table.
+- **Record**: a node's locators, signed by its key, published in the public table when turned on.
+- **Bootstrap record**: the network's anchor nodes, signed by its root's key offline, published in the
+  public table under that key.
+- **Network**: what a peer asks to be admitted to, named by the network's root key.
 - **Connection**: a proven and admitted peer, an agreed version, streams and datagrams, until it ends.
 - **Credentials**: the identity key and the chain whose leaf carries its public key.
 - **Proven peer**: chain, key, identifier, address and group.
 - **Cryptographic profile**: the key exchanges and the cipher suites an endpoint offers, in order —
   lynx's default, those the application chose, or the application's own; the signature scheme is always
   Ed25519.
-- **Admission policy**: what decides, from a proven key and its checked chain, whether a peer is admitted,
-  into which group, and whether it stays; the whitelist and the blacklist by default
-  (`specs/003-membership`).
+- **Admission policy**: what decides, from a proven key, its checked chain, the network it asks for,
+  the use and the side, whether a peer is admitted, into which group, and whether it stays; the
+  revocations and the access rules by default (`specs/003-membership`).
 - **Stream**: a tagged, prioritized, bidirectional carrier of whole messages.
 - **Datagram**: an unreliable packet, delivered whole or not at all.
 
@@ -378,9 +422,12 @@ timeout and see the connection end as silent.
 
 ## Assumptions
 
-- The application gives credentials made externally, and the lists of `specs/003-membership`.
-- Until relays come, a connection needs one end reachable: a public address, a port the router
-  mapped, or the same local network.
+- The application gives credentials made externally, and the rules and lists of
+  `specs/003-membership`.
+- Without a relay of the network's own (`specs/013-relays`), a connection needs one end reachable: a
+  public address, a port the router mapped, or the same local network.
+- What the public table and the local network are told is public: a node that turns them on tells
+  anyone who looks its key and its locators.
 
 ## Related Documentation
 
